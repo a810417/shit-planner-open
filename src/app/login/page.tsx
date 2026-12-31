@@ -1,3 +1,4 @@
+import { IDLE_MINUTES } from "@/lib/session-idle";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -7,7 +8,7 @@ import { ClearIdleSession } from "@/components/idle-session-guard";
 
 const ERROR_MESSAGES: Record<string, string> = {
   auth_callback_failed: "第三方登入驗證失敗，請再試一次。",
-  idle: "超過 10 分鐘沒有操作，已自動登出，請重新登入。",
+  idle: `超過 ${IDLE_MINUTES} 分鐘沒有操作，已自動登出，請重新登入。`,
 };
 
 export default async function LoginPage({

@@ -18,14 +18,14 @@ export type GmapsParsed = {
 /** google.com、google.co.jp、google.com.tw…；google.別的網域.com 不算 */
 const GOOGLE_DOMAIN = /(^|\.)google\.(com|[a-z]{2}|com?\.[a-z]{2})$/i;
 
-const SHORT_HOSTS = ["maps.app.goo.gl", "goo.gl", "g.co"];
+const SHORT_HOSTS = ["maps.app.goo.gl", "goo.gl", "g.co", "share.google"];
 
 /** 只信任 Google 自家網域 —— 展開短網址跟隨轉址時，每一跳都必須落在這裡 */
 function isGoogleHost(hostname: string): boolean {
   return (
     GOOGLE_DOMAIN.test(hostname) ||
     /(^|\.)goo\.gl$/i.test(hostname) ||
-    hostname.toLowerCase() === "g.co"
+    ["g.co", "share.google"].includes(hostname.toLowerCase())
   );
 }
 
@@ -149,13 +149,28 @@ export function parseGoogleMapsUrl(raw: string): GmapsParsed {
 
   // ?q=店名, 地址
   try {
-    const q = new URL(url).searchParams;
-    const text = (q.get("q") ?? q.get("query") ?? q.get("destination") ?? "").trim();
-    if (text && !/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(text)) out.text = text.slice(0, 300);
+    const u = new URL(url);
+    const q = u.searchParams;
+    // google.com/share.google?q=… 的 q 是短碼，不是店名，要再往下轉
+    const text = u.pathname.startsWith("/share.google") ? "" : (q.get("q") ?? q.get("query") ?? q.get("destination") ?? "").trim();
+    if (text && !/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(text)) {
+      out.text = text.slice(0, 300);
+      // share.google 展開後是 Google 搜尋頁，q 就是店名
+      if (u.pathname === "/search") out.name = out.text;
+    }
   } catch {
     // 不是完整網址就略過
   }
   if (!out.text && out.name) out.text = out.name;
+
+  // /maps/search/lat,+lng（分享地圖上的一個點）
+  if (out.lat == null) {
+    const m = url.match(/\/maps\/search\/(-?\d+\.\d+)(?:,|%2C)(?:\+|%20)*(-?\d+\.\d+)/i);
+    if (m) {
+      out.lat = Number(m[1]);
+      out.lng = Number(m[2]);
+    }
+  }
 
   // place_id
   out.placeId =

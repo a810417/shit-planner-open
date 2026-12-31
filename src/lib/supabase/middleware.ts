@@ -42,7 +42,7 @@ export async function updateSession(request: NextRequest) {
 
   const { pathname } = request.nextUrl;
 
-  // ── 閒置自動登出（10 分鐘，見 src/lib/session-idle.ts）──────────────
+  // ── 閒置自動登出（時間見 src/lib/session-idle.ts）──────────────
   // 剛完成登入的 callback 還沒有活動 cookie，放行並在下面補上。
   let idleExpired = false;
   if (user) {

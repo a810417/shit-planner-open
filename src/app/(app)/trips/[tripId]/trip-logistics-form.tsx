@@ -284,6 +284,8 @@ function StayLocationField({
   const text = stay.address ?? "";
   const [loading, setLoading] = useState(false);
   const [failed, setFailed] = useState(false);
+  // 連結只看得出店名：記住連結，等使用者補地址
+  const [linkOnly, setLinkOnly] = useState<{ name: string; url: string } | null>(null);
   const [showHelp, setShowHelp] = useState(false);
   // 最新一次查詢的字串；回來時不是它就丟掉（使用者已經改了內容）
   const latestQuery = useRef("");
@@ -296,15 +298,20 @@ function StayLocationField({
     setLoading(true);
     setFailed(false);
     try {
-      let { result, busy } = await locateStay(q);
+      let { result, busy, linkName, mapUrl } = await locateStay(q);
       if (busy) {
         // 查太快被擋：等一下自動再查一次，不要說成找不到
         await new Promise((r) => setTimeout(r, 2200));
         if (latestQuery.current !== q) return;
-        ({ result, busy } = await locateStay(q));
+        ({ result, busy, linkName, mapUrl } = await locateStay(q));
       }
       if (latestQuery.current !== q) return;
       if (!result) {
+        if (linkName && mapUrl) {
+          setLinkOnly({ name: linkName, url: mapUrl });
+          onPatch({ address: "", mapUrl, ...(stay.name ? {} : { name: linkName }) });
+          return;
+        }
         setFailed(true);
         return;
       }
@@ -314,10 +321,11 @@ function StayLocationField({
         lat: result.lat,
         lng: result.lng,
         precision: result.precision,
-        mapUrl: isLink ? result.mapUrl : undefined,
+        mapUrl: isLink ? result.mapUrl : linkOnly?.url,
         address,
         ...(result.name && !stay.name ? { name: result.name } : {}),
       });
+      setLinkOnly(null);
     } catch {
       if (latestQuery.current === q) setFailed(true);
     } finally {
@@ -335,7 +343,7 @@ function StayLocationField({
       lat: undefined,
       lng: undefined,
       precision: undefined,
-      mapUrl: undefined,
+      mapUrl: linkOnly?.url,
     });
   };
 
@@ -392,6 +400,11 @@ function StayLocationField({
               ? "讀不到這個連結的位置，請改貼地址"
               : "找不到這個地址，改貼 Google Maps 分享連結最準"}
           </span>
+        ) : linkOnly && !text.trim() ? (
+          <span role="status" className="text-coral">
+            <span className="block">這條連結只有店名「{linkOnly.name}」，沒有位置</span>
+            <span className="block">請在上面再貼一次地址</span>
+          </span>
         ) : text.trim() ? (
           <button
             type="button"
@@ -430,6 +443,10 @@ function StayLocationField({
 
       {showHelp && (
         <div className="grid gap-2 rounded-[12px] bg-surface-3 p-3 text-xs text-ink-soft sm:grid-cols-2">
+          <p className="sm:col-span-2">
+            <span className="block">share.google 開頭的連結是從 Google 搜尋分享的，只有店名</span>
+            <span className="block">請改從地圖分享，或直接貼地址</span>
+          </p>
           <div>
             <p className="font-bold">📱 手機（Google Maps App）</p>
             <ol className="mt-1 list-decimal space-y-0.5 pl-4">

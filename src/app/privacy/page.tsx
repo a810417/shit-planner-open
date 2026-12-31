@@ -47,6 +47,7 @@ export default function PrivacyPage() {
           <li>Google：Google 登入；你貼上的 Google Maps 連結 / 分享清單會被讀取以匯入地點。</li>
           <li>網站主機服務（例如 Vercel）：網站運行。</li>
           <li>OpenStreetMap（Nominatim、Overpass、地圖圖磚）、OpenRouteService、Wikivoyage：地址定位、店家與景點候選、路線與移動時間。</li>
+          <li>日本國土地理院、zipcloud：查詢日本地址的位置（只送出地址與郵遞區號）。</li>
           <li>Transitous：地點搜尋與兩地之間的大眾運輸班次（<a href="https://transitous.org/sources/" target="_blank" rel="noopener noreferrer">資料來源</a>），只送出你輸入的地點名稱、起訖點座標與時間，不含帳號資料。</li>
           <li>Cloudflare Turnstile：Email 登入 / 註冊時判斷是不是機器人。</li>
           <li>Pexels：目的地照片。</li>

@@ -51,7 +51,7 @@ import { fillStopGaps } from "@/lib/itinerary/stops";
 import { haversineKm } from "@/lib/map/geo";
 import { positionByTime, reflowDay } from "@/lib/itinerary/reflow";
 import { travelPenalty } from "@/lib/itinerary/travel";
-import { locateStayInput, type LocateResult } from "@/lib/places/locate";
+import { locateStayInput, lookupStay, type StayLookup } from "@/lib/places/locate";
 import { checkOpen } from "@/lib/places/opening";
 import type { OpeningHours } from "@/lib/places/types";
 import { safeHttpUrl } from "@/lib/url";
@@ -181,15 +181,11 @@ export async function updateTripStays(
  */
 export async function locateStay(
   input: string,
-): Promise<{ result: LocateResult | null; busy?: boolean }> {
+): Promise<StayLookup & { busy?: boolean }> {
   const { user } = await requireUser();
   if (typeof input !== "string") return { result: null };
   if (!(await trySlot(`locate:${user.id}`, 2000))) return { result: null, busy: true };
-  const result = await locateStayInput(input.slice(0, 2048));
-  if (result?.mapUrl && !isGoogleMapsUrl(result.mapUrl)) {
-    result.mapUrl = undefined;
-  }
-  return { result };
+  return lookupStay(input);
 }
 
 /** 刪除整個行程 */

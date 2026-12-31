@@ -31,6 +31,7 @@ Next.js、TypeScript、Tailwind CSS、Supabase（登入、PostgreSQL、RLS）、
 ## 資料來源
 
 - 地圖與地點：[OpenStreetMap](https://www.openstreetmap.org/copyright) 貢獻者（ODbL）
+- 日本地址定位：[國土地理院](https://www.gsi.go.jp/)、[zipcloud](https://zipcloud.ibsnet.co.jp/)
 - 旅遊推薦：[Wikivoyage](https://www.wikivoyage.org/)（CC BY-SA）
 - 大眾運輸班次：[Transitous](https://transitous.org/sources/)
 - 道路路線：[OpenRouteService](https://openrouteservice.org/)

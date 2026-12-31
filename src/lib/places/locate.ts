@@ -16,6 +16,7 @@ import {
   type GmapsParsed,
 } from "./gmaps";
 import { haversineKm } from "@/lib/map/geo";
+import { locateJapanAddress } from "./japan-address";
 import { s2CellToLatLng } from "./s2";
 
 /** exact = 地點本身（連結座標 / 完整地址命中）；area = 只到街道或行政區中心 */
@@ -76,6 +77,8 @@ export function buildAddressQueries(address: string): [string, GeoPrecision][] {
     [full, "exact"],
     [latin, "exact"],
     [noAdminWords, "exact"],
+    // 歐洲寫法門牌在路名後面：「Alameda dos Oceanos 82a, Lisboa」→ 去掉 82a
+    [noHouseNo.replace(/^([^\d,，]+?)\s+\d+[A-Za-z]?(?=\s*[,，])/, "$1"), "area"],
     [noHouseNo, "area"],
   ];
   if (parts.length > 2) list.push([parts.slice(1).join(", "), "area"]);
@@ -95,6 +98,10 @@ export async function locateAddress(
   address: string,
   maxTries = 6,
 ): Promise<LocateResult | null> {
+  const jp = await locateJapanAddress(address);
+  if (jp) {
+    return { lat: jp.lat, lng: jp.lng, precision: jp.exact ? "exact" : "area", address: jp.title };
+  }
   const queries = buildAddressQueries(address).slice(0, maxTries);
   for (let i = 0; i < queries.length; i++) {
     if (i > 0) await sleep(NOMINATIM_GAP_MS);
@@ -115,6 +122,8 @@ function nameFromText(text?: string): string | undefined {
   return rest.length > 0 && name && !/^[〒\d]/.test(name) ? name.slice(0, 100) : undefined;
 }
 
+const squash = (v: string) => v.normalize("NFKC").toLowerCase().replace(/[\s\p{P}]+/gu, "");
+
 /** 代碼座標偶爾會偏掉幾公里，查到的地點在這個距離內才算同一個地方 */
 const SAME_PLACE_KM = 5;
 
@@ -131,6 +140,23 @@ export async function locateParsedLink(
   const near = (g: LocateResult) =>
     !rough || haversineKm([rough.lat, rough.lng], [g.lat, g.lng]) <= SAME_PLACE_KM;
 
+  // 只有店名、也沒有代碼能核對：查到的名稱對得上才用（「新上野飯店」會查到北京的別家飯店）
+  if (p.text && !rough && !/[,，\d]/.test(p.text)) {
+    const g = await geocodeText(p.text);
+    const found = squash(g?.displayName.split(",")[0] ?? "");
+    const want = squash(p.text);
+    return g && found && (found.includes(want) || want.includes(found)) && found.length >= 2
+      ? { lat: g.lat, lng: g.lng, precision: "area", name, address: g.displayName }
+      : null;
+  }
+
+  // 「店名, 街道門牌, 城市」：店名常讓地圖查不到，先只用門牌查
+  const street = nameFromText(p.text) ? p.text!.replace(/^[^,，]*[,，]\s*/, "") : "";
+  if (/\d/.test(street)) {
+    const g = await locateAddress(street, 2);
+    if (g && near(g)) return { ...g, name, address: street };
+  }
+
   if (p.text) {
     const hit = await locateAddress(p.text, maxTries);
     // 有代碼可以核對而且對得上才算準；沒得核對就當大概位置
@@ -142,28 +168,48 @@ export async function locateParsedLink(
   return { ...rough, precision: "area", name, address: p.name ? undefined : p.text };
 }
 
-/** 連結或地址都吃；查不到回 null */
-export async function locateStayInput(
-  input: string,
-): Promise<LocateResult | null> {
+export type StayLookup = {
+  result: LocateResult | null;
+  /** 找不到位置，但連結裡看得出店名：請使用者再補地址 */
+  linkName?: string;
+  mapUrl?: string;
+};
+
+/** 連結、地址、或兩個一起貼都吃 */
+export async function lookupStay(input: string): Promise<StayLookup> {
   const raw = input.trim().slice(0, 2048);
-  if (!raw) return null;
+  if (!raw) return { result: null };
 
   const link = findGoogleMapsUrl(raw);
-  if (!link) return locateAddress(raw);
+  if (!link) return { result: await locateAddress(raw) };
 
   const p = parseGoogleMapsUrl(isShortLink(link) ? await expandShortLink(link) : link);
   if (p.lat != null && p.lng != null) {
     const rev = await reverseGeocode(p.lat, p.lng);
     return {
-      lat: p.lat,
-      lng: p.lng,
-      precision: "exact",
-      name: p.name,
-      address: rev?.displayName || undefined,
-      mapUrl: link,
+      result: {
+        lat: p.lat,
+        lng: p.lng,
+        precision: "exact",
+        name: p.name,
+        address: rev?.displayName || undefined,
+        mapUrl: link,
+      },
     };
   }
-  const hit = await locateParsedLink(p);
-  return hit && { ...hit, mapUrl: link };
+
+  // 連結旁邊還有貼地址（有數字才像地址）→ 地址通常比較準
+  const beside = raw.replace(link, " ").replace(/\s+/g, " ").trim();
+  const typed = /\d/.test(beside) ? await locateAddress(beside) : null;
+  if (typed?.precision === "exact") {
+    return { result: { ...typed, name: p.name, address: beside, mapUrl: link } };
+  }
+  const hit = (await locateParsedLink(p)) ?? (typed && { ...typed, name: p.name, address: beside });
+  if (hit) return { result: { ...hit, mapUrl: link } };
+  return { result: null, linkName: p.name ?? p.text, mapUrl: link };
+}
+
+/** 只要座標結果時用這支；查不到回 null */
+export async function locateStayInput(input: string): Promise<LocateResult | null> {
+  return (await lookupStay(input)).result;
 }
