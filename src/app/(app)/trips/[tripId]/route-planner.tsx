@@ -35,6 +35,7 @@ export function RoutePlanner({
   date: initialDate,
   time: initialTime,
   timeMode: initialMode = "depart",
+  pickLabel = "加入行程",
   onPick,
 }: {
   from: PlannerEnd;
@@ -42,6 +43,8 @@ export function RoutePlanner({
   date: string;
   time: string;
   timeMode?: TimeMode;
+  /** 每個選項的按鈕文字 */
+  pickLabel?: string;
   /** 選定路線；回傳錯誤訊息就顯示，沒有錯誤代表已加入 */
   onPick: (o: RouteOption, from: Place, to: Place) => Promise<string | void>;
 }) {
@@ -182,6 +185,7 @@ export function RoutePlanner({
                   option={o}
                   best={o === best}
                   adding={adding}
+                  pickLabel={pickLabel}
                   onPick={() => pick(o)}
                 />
               ))}
@@ -207,11 +211,13 @@ function OptionRow({
   option: o,
   best,
   adding,
+  pickLabel,
   onPick,
 }: {
   option: RouteOption;
   best: boolean;
   adding: boolean;
+  pickLabel: string;
   onPick: () => void;
 }) {
   const rides = o.steps.filter(isRide);
@@ -247,7 +253,7 @@ function OptionRow({
           className="tide-btn-ghost shrink-0 !px-3 !py-1.5 !text-xs disabled:opacity-60"
         >
           {adding && <Loader2 className="size-3.5 animate-spin" />}
-          加入行程
+          {pickLabel}
         </button>
       </div>
       {rides.length > 0 && (

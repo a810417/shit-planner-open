@@ -51,6 +51,15 @@ import { fillStopGaps } from "@/lib/itinerary/stops";
 import { haversineKm } from "@/lib/map/geo";
 import { positionByTime, reflowDay } from "@/lib/itinerary/reflow";
 import { travelPenalty } from "@/lib/itinerary/travel";
+import {
+  retimeLegs,
+  roleOf,
+  transportItems,
+  type LinkedTransport,
+} from "@/lib/itinerary/linked-transport";
+import { syncTransport } from "./transport-sync";
+import type { ItineraryItemDraft } from "@/lib/itinerary/types";
+import type { TransportMode } from "@/lib/types";
 import { locateStayInput, lookupStay, type StayLookup } from "@/lib/places/locate";
 import { checkOpen } from "@/lib/places/opening";
 import type { OpeningHours } from "@/lib/places/types";
@@ -342,6 +351,72 @@ export async function addItineraryItem(formData: FormData): Promise<{ error?: st
   return {};
 }
 
+/**
+ * 編輯班次項目。時間沒動 → 回 null，照一般項目存；時間動了 → 改班次本身再同步回行程。
+ */
+async function updateLinkedItem(
+  supabase: Awaited<ReturnType<typeof requireUser>>["supabase"],
+  tripId: string,
+  itemId: string,
+  before: { date: string | null; start_time: string | null; end_time: string | null; trip_transport_id: string | null },
+  fields: { date: string | null; start_time: string | null; end_time: string | null } & Record<string, unknown>,
+): Promise<{ error?: string } | null> {
+  const hm = (t: string | null) => t?.slice(0, 5) ?? null;
+  const same =
+    before.date === fields.date &&
+    hm(before.start_time) === hm(fields.start_time) &&
+    hm(before.end_time) === hm(fields.end_time);
+  if (same) return null;
+
+  const id = before.trip_transport_id!;
+  const { data: t } = await supabase
+    .from("trip_transports")
+    .select("mode, legs")
+    .eq("id", id)
+    .eq("trip_id", tripId)
+    .maybeSingle();
+  if (!t) return null;
+  const prev: LinkedTransport = {
+    mode: t.mode as TransportMode,
+    legs: Array.isArray(t.legs) ? (t.legs as TransportLeg[]) : [],
+  };
+  const items = transportItems(prev);
+  const role = roleOf(before, prev);
+  // 報到、入境這種附帶的時間可以自由調整
+  if (role === "board" || role === "exit" || role === null) return null;
+  if (items.some((i) => i.role === "arrival")) {
+    return { error: "跨夜的班次請到「多地點行程」按「改時間」，兩天才會一起更新。" };
+  }
+  if (!fields.date || !fields.start_time) {
+    return { error: "班次一定要有日期和出發時間。不搭這班的話，請到「多地點行程」刪除。" };
+  }
+  if (fields.end_time && hm(fields.end_time)! <= hm(fields.start_time)!) {
+    return { error: "抵達時間要晚於出發時間。" };
+  }
+  const legs = retimeLegs(
+    prev.legs,
+    `${fields.date}T${hm(fields.start_time)}`,
+    fields.end_time ? `${fields.date}T${hm(fields.end_time)}` : undefined,
+  );
+  const { error } = await supabase
+    .from("trip_transports")
+    .update({ legs, transfer_date: fields.date })
+    .eq("id", id)
+    .eq("trip_id", tripId);
+  if (error) return { error: "班次沒有更新成功，請再試一次。" };
+  const res = await syncTransport(supabase, tripId, id, prev);
+  if (res.error) return { error: res.error };
+
+  // 名稱、費用、連結照使用者填的存
+  const { title, estimated_cost, social_link } = fields;
+  await supabase
+    .from("itinerary_items")
+    .update({ title, estimated_cost, social_link })
+    .eq("id", itemId)
+    .eq("trip_id", tripId);
+  return {};
+}
+
 /** 更新一筆行程項目 */
 export async function updateItineraryItem(formData: FormData): Promise<{ error?: string }> {
   const { supabase } = await requireUser();
@@ -354,10 +429,19 @@ export async function updateItineraryItem(formData: FormData): Promise<{ error?:
 
   const { data: before } = await supabase
     .from("itinerary_items")
-    .select("date")
+    .select("date, start_time, end_time, trip_transport_id")
     .eq("id", itemId)
     .eq("trip_id", tripId)
     .maybeSingle();
+
+  // 班次放進來的項目：改時間 = 改班次，兩邊一起更新
+  if (before?.trip_transport_id) {
+    const linked = await updateLinkedItem(supabase, tripId, itemId, before, fields);
+    if (linked) {
+      revalidatePath(`/trips/${tripId}`);
+      return linked;
+    }
+  }
 
   const { error } = await supabase
     .from("itinerary_items")
@@ -469,6 +553,17 @@ export async function applyItineraryOrder(
   const { supabase } = await requireUser();
   if (!tripId || days.length === 0) return {};
 
+  // 班次有固定日期，不能拖到別天（同一天調整前後順序可以）
+  const target = new Map(days.flatMap((d) => d.orderedIds.map((id) => [id, d.date] as const)));
+  const { data: linked } = await supabase
+    .from("itinerary_items")
+    .select("id, date")
+    .eq("trip_id", tripId)
+    .not("trip_transport_id", "is", null);
+  if ((linked ?? []).some((i) => target.has(i.id) && target.get(i.id) !== i.date)) {
+    return { error: "班次的日期是固定的，要換日期請到「多地點行程」換班次" };
+  }
+
   const updates = days.flatMap((day) =>
     day.orderedIds.map((id, index) =>
       supabase
@@ -493,6 +588,46 @@ export async function applyItineraryOrder(
 
   revalidatePath(`/trips/${tripId}`);
   return {};
+}
+
+/** 把排程引擎排的班次項目換成統一格式，依時間插回當天 */
+function mergeTransportItems(
+  drafts: ItineraryItemDraft[],
+  transports: ResolvedTransport[],
+  dates: string[],
+): (ItineraryItemDraft & { isRide?: boolean })[] {
+  if (transports.length === 0) return drafts;
+  const days = new Map<string, (ItineraryItemDraft & { isRide?: boolean })[]>();
+  for (const d of drafts) {
+    if (d.transportId) continue;
+    days.set(d.date, [...(days.get(d.date) ?? []), d]);
+  }
+  for (const t of transports) {
+    if (!t.id) continue;
+    for (const i of transportItems(t)) {
+      if (!dates.includes(i.date)) continue;
+      const day = days.get(i.date) ?? [];
+      const at = day.findIndex((d) => d.startTime > i.start_time);
+      day.splice(at < 0 ? day.length : at, 0, {
+        date: i.date,
+        startTime: i.start_time,
+        endTime: i.end_time ?? i.start_time,
+        durationMinutes: i.duration_minutes ?? 60,
+        title: i.title,
+        category: "transport",
+        estimatedCost: null,
+        socialLink: null,
+        latitude: null,
+        longitude: null,
+        sortOrder: 0,
+        source: "auto",
+        transportId: t.id,
+        isRide: i.role === "ride",
+      });
+      days.set(i.date, day);
+    }
+  }
+  return [...days.values()].flatMap((day) => day.map((d, i) => ({ ...d, sortOrder: i })));
 }
 
 export type GenerateResult = {
@@ -847,7 +982,7 @@ export async function generateItinerary(
       .order("start_date", { ascending: true }),
     supabase
       .from("trip_transports")
-      .select("direction, mode, legs, from_region_id, to_region_id")
+      .select("id, direction, mode, legs, from_region_id, to_region_id")
       .eq("trip_id", tripId),
   ]);
   // 同城市的多段共用一個 id；沒被任何區段涵蓋的日子補上行程預設目的地，不會借用別城市的店
@@ -892,6 +1027,7 @@ export async function generateItinerary(
     }
   }
   const transports: ResolvedTransport[] = (transportRows ?? []).map((t) => ({
+    id: t.id as string,
     direction: t.direction,
     mode: t.mode,
     legs: Array.isArray(t.legs) ? (t.legs as TransportLeg[]) : [],
@@ -1063,7 +1199,19 @@ export async function generateItinerary(
   });
   notes.unshift(...anchorNotes);
 
-  let toInsert = drafts;
+  // 班次一律用統一格式放（手動換班次時才對得起來），取代排程引擎自己排的那幾筆
+  let toInsert = mergeTransportItems(drafts, transports, targetDates);
+  // 使用者在班次項目上填過的費用，重排後要留著
+  const { data: oldLinked } = await supabase
+    .from("itinerary_items")
+    .select("trip_transport_id, date, estimated_cost")
+    .eq("trip_id", tripId)
+    .not("trip_transport_id", "is", null);
+  const costOf = new Map(
+    (oldLinked ?? [])
+      .filter((r) => r.estimated_cost != null)
+      .map((r) => [`${r.trip_transport_id}|${r.date}`, r.estimated_cost as number]),
+  );
   if (opts.mode === "replace") {
     // 沒指定 scope 時維持原本「整趟全清」的寫法（保證零回歸）；
     // 有 scope 時只清 targetDates 涵蓋的那幾天，其他天完全不動。
@@ -1076,11 +1224,22 @@ export async function generateItinerary(
   } else {
     const { data: existing } = await supabase
       .from("itinerary_items")
-      .select("date")
+      .select("date, trip_transport_id")
       .eq("trip_id", tripId)
       .not("date", "is", null);
-    const busy = new Set((existing ?? []).map((r) => r.date));
-    toInsert = drafts.filter((d) => !busy.has(d.date));
+    // 只有班次的日子還算空白：照班次排其他行程，班次本身重新放一次就不會重複
+    const busy = new Set((existing ?? []).filter((r) => !r.trip_transport_id).map((r) => r.date));
+    toInsert = toInsert.filter((d) => !busy.has(d.date));
+    const refill = targetDates.filter((d) => !busy.has(d));
+    if (refill.length > 0) {
+      const { error } = await supabase
+        .from("itinerary_items")
+        .delete()
+        .eq("trip_id", tripId)
+        .in("date", refill)
+        .not("trip_transport_id", "is", null);
+      if (error) return { error: "整理班次失敗，請再試一次。" };
+    }
   }
 
   const pocketUsedIds = new Set(
@@ -1118,7 +1277,10 @@ export async function generateItinerary(
     duration_minutes: d.durationMinutes,
     title: d.title,
     category: d.category,
-    estimated_cost: d.estimatedCost,
+    estimated_cost:
+      d.estimatedCost ??
+      (d.isRide ? costOf.get(`${d.transportId}|${d.date}`) ?? null : null),
+    trip_transport_id: d.transportId ?? null,
     social_link: safeHttpUrl(d.socialLink),
     latitude: d.latitude,
     longitude: d.longitude,

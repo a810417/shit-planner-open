@@ -7,6 +7,7 @@ import {
 } from "@dnd-kit/sortable";
 import { Plus } from "lucide-react";
 import type { FlightInfo, ItineraryItem } from "@/lib/types";
+import { overlapsTransport } from "@/lib/itinerary/linked-transport";
 import { reflowDay } from "@/lib/itinerary/reflow";
 import { cn } from "@/lib/utils";
 import { ItemForm } from "./item-form";
@@ -105,7 +106,7 @@ export function DayColumn({
   myFlight?: FlightInfo;
 }) {
   // 時間撞到固定行程（航班 / 交通）的項目，列上標警告
-  const conflicts = new Set(reflowDay(items).conflicts);
+  const conflicts = new Set([...reflowDay(items).conflicts, ...overlapsTransport(items)]);
 
   const { setNodeRef, isOver } = useDroppable({ id: dayKey, disabled: readOnly });
   // 行程之間的移動時間（單日檢視才顯示；多日精簡檢視空間不夠）

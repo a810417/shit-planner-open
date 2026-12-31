@@ -179,6 +179,8 @@ export type ItineraryItem = {
   /** Phase 8：auto | pocket | manual | flight（舊資料可能為 undefined） */
   source?: "auto" | "pocket" | "manual" | "flight";
   source_place_id?: string | null;
+  /** 這筆是哪個班次（trip_transports）放進來的；改班次時會跟著更新 */
+  trip_transport_id?: string | null;
 };
 
 export type Expense = {

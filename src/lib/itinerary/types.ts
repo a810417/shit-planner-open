@@ -96,6 +96,8 @@ export type ItineraryItemDraft = {
   /** 'pocket' = 來自口袋名單；預設 'auto' */
   source?: "auto" | "pocket";
   sourcePlaceId?: string | null;
+  /** 由哪個班次（ResolvedTransport.id）產生；寫入前會換成 linked-transport 的統一格式 */
+  transportId?: string;
 };
 
 export type GenerateOptions = {
@@ -211,6 +213,7 @@ export type RegionContext = {
  * arriving：這趟行程從這裡開始，只套用抵達側。
  */
 export type ResolvedTransport = {
+  id?: string;
   direction: TransportDirection;
   mode: TransportMode;
   legs: TransportLeg[];

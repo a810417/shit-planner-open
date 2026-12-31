@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 import { DateRangeField } from "@/components/date-range-field";
 import { SubmitButton } from "@/components/submit-button";
 import { isRide, transportModeOf, type Place, type RouteOption } from "@/lib/transit/shared";
+import { retimeLegs } from "@/lib/itinerary/linked-transport";
 import { RoutePlanner } from "./route-planner";
 import {
   deleteTripRegion,
@@ -15,6 +16,7 @@ import {
   insertTripStop,
   listTripRegions,
   listTripTransports,
+  placeTransport,
   upsertTripRegion,
   upsertTripTransport,
   type RegionRow,
@@ -240,7 +242,8 @@ async function saveRoute(
   o: RouteOption,
   a: Place,
   b: Place,
-): Promise<string | undefined> {
+  replaceId?: string,
+): Promise<{ error?: string; message?: string }> {
   const rides = o.steps.filter(isRide);
   const legs: TransportLeg[] =
     rides.length > 0
@@ -255,12 +258,13 @@ async function saveRoute(
       : [{ departPoint: a.name, arrivePoint: b.name, departAt: o.departAt, arriveAt: o.arriveAt }];
   const fd = new FormData();
   fd.set("tripId", tripId);
+  if (replaceId) fd.set("id", replaceId);
   fd.set("direction", "internal");
   fd.set("mode", transportModeOf(o));
   fd.set("fromRegionId", from.id);
   fd.set("toRegionId", to.id);
   fd.set("legs", JSON.stringify(legs));
-  return (await upsertTripTransport(fd)).error;
+  return upsertTripTransport(fd);
 }
 
 /** 各段依日期排開，兩段之間顯示交通（沒填就提醒，可直接查路線） */
@@ -275,8 +279,16 @@ function SegmentTimeline({
   transports: TransportRow[];
   onChanged: () => void;
 }) {
+  // 正在查路線的地方：區段 id = 新增、班次 id = 換班次
   const [finding, setFinding] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   return (
+    <div className="space-y-2">
+    {note && (
+      <p role="status" className="rounded-[14px] px-3 py-2 text-xs font-bold text-ink-soft" style={{ background: "var(--brand-tint)" }}>
+        {note}
+      </p>
+    )}
     <ol className="space-y-2">
       {regions.map((r, i) => {
         const next = regions[i + 1];
@@ -296,22 +308,20 @@ function SegmentTimeline({
             {next && (
               <div className="ml-2 space-y-2 border-l-2 border-dashed border-line py-1 pl-3">
                 {between.map((t) => (
-                  <p key={t.id} className="text-xs font-medium text-ink-soft">
-                    {MODE_LABEL[t.mode]}{" "}
-                    {t.legs
-                      .map((l) =>
-                        [
-                          l.refNo,
-                          `${l.departPoint ?? ""} ${l.departAt?.slice(11, 16) ?? ""}`.trim(),
-                          "→",
-                          `${l.arrivePoint ?? ""} ${l.arriveAt?.slice(11, 16) ?? ""}`.trim(),
-                        ]
-                          .filter(Boolean)
-                          .join(" "),
-                      )
-                      .join("，")}
-                    （{md(t.transfer_date)}）
-                  </p>
+                  <TransportSummary
+                    key={t.id}
+                    tripId={tripId}
+                    t={t}
+                    changing={finding === t.id}
+                    onChange={() => {
+                      setNote(null);
+                      setFinding(finding === t.id ? null : t.id);
+                    }}
+                    onDone={(m) => {
+                      setNote(m);
+                      onChanged();
+                    }}
+                  />
                 ))}
                 {between.length === 0 && finding !== r.id && (
                   <p className="text-xs font-medium text-ink-faint">
@@ -325,19 +335,24 @@ function SegmentTimeline({
                     </button>
                   </p>
                 )}
-                {finding === r.id && between.length === 0 && (
-                  <RoutePlanner
-                    from={{ text: r.city, near: anchorOf(r) }}
-                    to={{ text: next.city, near: anchorOf(next) }}
-                    date={next.start_date}
-                    time="09:00"
-                    onPick={async (o, a, b) => {
-                      const err = await saveRoute(tripId, r, next, o, a, b);
-                      if (err) return err;
-                      setFinding(null);
-                      onChanged();
-                    }}
-                  />
+                {[...between.filter((t) => t.id === finding), ...(finding === r.id && between.length === 0 ? [null] : [])].map(
+                  (t) => (
+                    <RoutePlanner
+                      key={t?.id ?? "new"}
+                      from={{ text: t?.legs[0]?.departPoint ?? r.city, near: anchorOf(r) }}
+                      to={{ text: t?.legs[t.legs.length - 1]?.arrivePoint ?? next.city, near: anchorOf(next) }}
+                      date={t?.transfer_date ?? next.start_date}
+                      time={t?.legs[0]?.departAt?.slice(11, 16) ?? "09:00"}
+                      pickLabel={t ? "改搭這班" : undefined}
+                      onPick={async (o, a, b) => {
+                        const res = await saveRoute(tripId, r, next, o, a, b, t?.id);
+                        if (res.error) return res.error;
+                        setFinding(null);
+                        setNote(res.message ?? null);
+                        onChanged();
+                      }}
+                    />
+                  ),
                 )}
               </div>
             )}
@@ -345,6 +360,145 @@ function SegmentTimeline({
         );
       })}
     </ol>
+    </div>
+  );
+}
+
+/** 一個班次：內容 + 換班次 / 改時間 / 刪除，改了逐日行程會跟著變 */
+function TransportSummary({
+  tripId,
+  t,
+  changing,
+  onChange,
+  onDone,
+}: {
+  tripId: string;
+  t: TransportRow;
+  changing: boolean;
+  onChange?: () => void;
+  onDone: (message: string | null) => void;
+}) {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  const first = t.legs[0];
+  const last = t.legs[t.legs.length - 1];
+  const [edit, setEdit] = useState<{ departAt: string; arriveAt: string } | null>(null);
+
+  const run = (fn: () => Promise<{ error?: string; message?: string }>) =>
+    start(async () => {
+      setError(null);
+      const res = await fn();
+      if (res.error) return setError(res.error);
+      setEdit(null);
+      onDone(res.message ?? null);
+    });
+
+  function saveTimes() {
+    if (!edit?.departAt) return setError("請填出發時間。");
+    if (edit.arriveAt && edit.arriveAt <= edit.departAt) return setError("抵達時間要晚於出發時間。");
+    run(() => {
+      const fd = new FormData();
+      fd.set("tripId", tripId);
+      fd.set("id", t.id);
+      fd.set("direction", t.direction);
+      fd.set("mode", t.mode);
+      fd.set("fromRegionId", t.from_region_id ?? "");
+      fd.set("toRegionId", t.to_region_id ?? "");
+      fd.set("legs", JSON.stringify(retimeLegs(t.legs, edit.departAt, edit.arriveAt || undefined)));
+      return upsertTripTransport(fd);
+    });
+  }
+
+  function remove() {
+    if (!window.confirm("刪除這個班次？逐日行程裡的這一筆也會一起拿掉。")) return;
+    run(async () => {
+      const fd = new FormData();
+      fd.set("tripId", tripId);
+      fd.set("id", t.id);
+      try {
+        await deleteTripTransport(fd);
+      } catch {
+        return { error: "班次沒有刪除成功，請再試一次。" };
+      }
+      return { message: "班次已刪除，行程裡的也拿掉了" };
+    });
+  }
+
+  const btn = "font-bold text-brand hover:underline disabled:opacity-60";
+  return (
+    <div className="space-y-2 text-xs font-medium text-ink-soft" aria-busy={pending}>
+      {t.legs.map((l, i) => (
+        <p key={i}>
+          {i === 0 ? MODE_LABEL[t.mode] : "轉乘"} {l.refNo}{" "}
+          <span className="inline-block">
+            {l.departAt ? `${md(l.departAt)} ${l.departAt.slice(11, 16)}` : ""} {l.departPoint}
+          </span>{" "}
+          <span className="inline-block">
+            → {l.arriveAt && l.arriveAt.slice(0, 10) !== l.departAt?.slice(0, 10) ? `${md(l.arriveAt)} ` : ""}
+            {l.arriveAt?.slice(11, 16)} {l.arrivePoint}
+          </span>
+        </p>
+      ))}
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+        {t.inItinerary ? (
+          <span className="text-ink-faint">已在行程裡</span>
+        ) : (
+          <button type="button" disabled={pending} className={btn} onClick={() => run(() => placeTransport(tripId, t.id))}>
+            放進行程
+          </button>
+        )}
+        {onChange && (
+          <button type="button" disabled={pending} className={btn} onClick={onChange}>
+            {changing ? "不換了" : "換班次"}
+          </button>
+        )}
+        <button
+          type="button"
+          disabled={pending}
+          className={btn}
+          onClick={() =>
+            setEdit(edit ? null : { departAt: first?.departAt?.slice(0, 16) ?? "", arriveAt: last?.arriveAt?.slice(0, 16) ?? "" })
+          }
+        >
+          {edit ? "不改了" : "改時間"}
+        </button>
+        <button type="button" disabled={pending} className="font-bold text-ink-faint hover:underline" onClick={remove}>
+          刪除
+        </button>
+        {pending && <Loader2 className="size-3.5 animate-spin" />}
+      </div>
+      {edit && (
+        <div className="grid gap-2 sm:grid-cols-2">
+          <label className="text-[11px] font-bold text-ink-faint">
+            出發時間
+            <input
+              type="datetime-local"
+              value={edit.departAt}
+              onChange={(e) => setEdit({ ...edit, departAt: e.target.value })}
+              className={fieldClass}
+            />
+          </label>
+          <label className="text-[11px] font-bold text-ink-faint">
+            抵達時間
+            <input
+              type="datetime-local"
+              value={edit.arriveAt}
+              min={edit.departAt}
+              onChange={(e) => setEdit({ ...edit, arriveAt: e.target.value })}
+              className={fieldClass}
+            />
+          </label>
+          <button type="button" disabled={pending} onClick={saveTimes} className="tide-btn justify-self-start !px-4 !py-1.5 !text-xs">
+            儲存時間
+          </button>
+        </div>
+      )}
+      {error && (
+        <p role="alert" style={{ color: "var(--danger)" }}>
+          {error}
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -402,7 +556,7 @@ function RegionList({
   }
 
   function remove(id: string) {
-    if (!window.confirm("刪除這個區段？涉及它的銜接交通會一併失去連結。")) return;
+    if (!window.confirm("刪除這個區段？往返它的班次，還有行程裡的那幾筆也會一起刪除。")) return;
     const fd = new FormData();
     fd.set("tripId", tripId);
     fd.set("id", id);
@@ -596,23 +750,13 @@ function TransportList({
       const res = await upsertTripTransport(fd);
       if (res.error) setMsg(res.error);
       else {
+        setMsg(res.message ?? null);
         setLegs(emptyLegList());
         setFromRegionId("");
         setToRegionId("");
         setAdding(false);
         onChanged();
       }
-    });
-  }
-
-  function remove(id: string) {
-    if (!window.confirm("刪除這筆銜接交通？")) return;
-    const fd = new FormData();
-    fd.set("tripId", tripId);
-    fd.set("id", id);
-    start(async () => {
-      await deleteTripTransport(fd);
-      onChanged();
     });
   }
 
@@ -629,27 +773,20 @@ function TransportList({
       ) : (
         <ul className="space-y-1.5">
           {transports.map((t) => (
-            <li
-              key={t.id}
-              className="flex items-center justify-between gap-2 rounded-[14px] border border-line bg-surface px-3 py-2 text-xs"
-            >
-              <span className="inline-flex items-center gap-1.5">
+            <li key={t.id} className="space-y-1.5 rounded-[14px] border border-line bg-surface px-3 py-2 text-xs">
+              <p className="flex items-center gap-1.5 font-bold text-ink">
                 <Route className="size-3.5 text-ink-faint" />
-                <span className="font-bold text-ink">{MODE_LABEL[t.mode]}</span>
-                <span className="text-ink-faint">
-                  {regionLabel(t.from_region_id)} → {regionLabel(t.to_region_id)} ·{" "}
-                  {t.transfer_date}
-                </span>
-              </span>
-              <button
-                type="button"
-                disabled={pending}
-                onClick={() => remove(t.id)}
-                className="rounded-full p-1 text-ink-faint hover:text-[var(--coral)]"
-                aria-label="刪除銜接交通"
-              >
-                <Trash2 className="size-3.5" />
-              </button>
+                {regionLabel(t.from_region_id)} → {regionLabel(t.to_region_id)}
+              </p>
+              <TransportSummary
+                tripId={tripId}
+                t={t}
+                changing={false}
+                onDone={(m) => {
+                  setMsg(m);
+                  onChanged();
+                }}
+              />
             </li>
           ))}
         </ul>

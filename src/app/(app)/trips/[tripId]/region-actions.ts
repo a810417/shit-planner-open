@@ -1,5 +1,7 @@
 "use server";
 
+import type { LinkedTransport } from "@/lib/itinerary/linked-transport";
+import { removeTransportItems, syncMessage, syncTransport } from "./transport-sync";
 import { revalidatePath } from "next/cache";
 import { requireUser } from "@/lib/auth";
 import { geocodeText } from "@/lib/places/geocode";
@@ -215,11 +217,21 @@ export async function insertTripStop(
   return {};
 }
 
+const NO_ID = "00000000-0000-0000-0000-000000000000";
+const isUuid = (v: string) => /^[0-9a-f-]{36}$/i.test(v);
+
 export async function deleteTripRegion(formData: FormData): Promise<void> {
   const { supabase } = await requireUser();
   const tripId = str(formData, "tripId");
   const id = str(formData, "id");
   if (!tripId || !id) return;
+  // 區段刪掉時班次會跟著刪，行程裡的那一筆也要一起拿掉
+  const { data: gone } = await supabase
+    .from("trip_transports")
+    .select("id")
+    .eq("trip_id", tripId)
+    .or(`from_region_id.eq.${isUuid(id) ? id : NO_ID},to_region_id.eq.${isUuid(id) ? id : NO_ID}`);
+  await removeTransportItems(supabase, tripId, (gone ?? []).map((g) => g.id as string));
   const { error } = await supabase
     .from("trip_regions")
     .delete()
@@ -239,23 +251,34 @@ export type TransportRow = {
   mode: TransportMode;
   legs: TransportLeg[];
   transfer_date: string;
+  /** 逐日行程裡有沒有這個班次 */
+  inItinerary?: boolean;
 };
 
 /** 這趟行程的區域／跨行程銜接交通，依日期排序 */
 export async function listTripTransports(tripId: string): Promise<TransportRow[]> {
   const { supabase } = await requireUser();
   if (!tripId) return [];
-  const { data } = await supabase
-    .from("trip_transports")
-    .select(
-      "id, trip_id, direction, from_region_id, to_region_id, peer_trip_id, mode, legs, transfer_date",
-    )
-    .eq("trip_id", tripId)
-    .order("transfer_date", { ascending: true })
-    .returns<TransportRow[]>();
+  const [{ data }, { data: linked }] = await Promise.all([
+    supabase
+      .from("trip_transports")
+      .select(
+        "id, trip_id, direction, from_region_id, to_region_id, peer_trip_id, mode, legs, transfer_date",
+      )
+      .eq("trip_id", tripId)
+      .order("transfer_date", { ascending: true })
+      .returns<TransportRow[]>(),
+    supabase
+      .from("itinerary_items")
+      .select("trip_transport_id")
+      .eq("trip_id", tripId)
+      .not("trip_transport_id", "is", null),
+  ]);
+  const placed = new Set((linked ?? []).map((l) => l.trip_transport_id as string));
   return (data ?? []).map((r) => ({
     ...r,
     legs: Array.isArray(r.legs) ? r.legs : [],
+    inItinerary: placed.has(r.id),
   }));
 }
 
@@ -281,7 +304,7 @@ function cleanLeg(raw: unknown): TransportLeg | null {
 /** 新增／更新一筆銜接交通；legs 是 client 端組好的 JSON 字串（TransportLeg[]） */
 export async function upsertTripTransport(
   formData: FormData,
-): Promise<{ error?: string; id?: string }> {
+): Promise<{ error?: string; id?: string; message?: string }> {
   const { supabase } = await requireUser();
   const tripId = str(formData, "tripId");
   const id = str(formData, "id") || null;
@@ -332,6 +355,19 @@ export async function upsertTripTransport(
     transfer_date: transferDate,
   };
 
+  // 換班次時要知道原本是哪一班，才認得出行程裡對應的項目
+  let prev: LinkedTransport | undefined;
+  if (id) {
+    const { data } = await supabase
+      .from("trip_transports")
+      .select("mode, legs")
+      .eq("id", id)
+      .eq("trip_id", tripId)
+      .maybeSingle();
+    if (!data) return { error: "找不到這個班次，請重新整理再試。" };
+    prev = { mode: data.mode as TransportMode, legs: Array.isArray(data.legs) ? data.legs : [] };
+  }
+
   let resultId: string | undefined;
   let dbError: string | undefined;
   if (id) {
@@ -353,10 +389,22 @@ export async function upsertTripTransport(
     dbError = error?.message;
     resultId = data?.id;
   }
-  if (dbError) return { error: dbError };
+  if (dbError || !resultId) return { error: "班次沒有儲存成功，請再試一次。" };
 
+  const synced = await syncTransport(supabase, tripId, resultId, prev);
   revalidatePath(`/trips/${tripId}`);
-  return { id: resultId };
+  return { id: resultId, message: syncMessage(synced) };
+}
+
+/** 班次還沒在行程裡（以前存的，或在行程裡被刪掉）→ 放進去 */
+export async function placeTransport(
+  tripId: string,
+  transportId: string,
+): Promise<{ error?: string; message?: string }> {
+  const { supabase } = await requireUser();
+  const res = await syncTransport(supabase, String(tripId), String(transportId));
+  revalidatePath(`/trips/${tripId}`);
+  return res.error ? { error: res.error } : { message: syncMessage(res) };
 }
 
 export async function deleteTripTransport(formData: FormData): Promise<void> {
@@ -364,6 +412,9 @@ export async function deleteTripTransport(formData: FormData): Promise<void> {
   const tripId = str(formData, "tripId");
   const id = str(formData, "id");
   if (!tripId || !id) return;
+  if (!(await removeTransportItems(supabase, tripId, [id]))) {
+    throw new Error("班次沒有刪除成功，請再試一次。");
+  }
   const { error } = await supabase
     .from("trip_transports")
     .delete()

@@ -442,6 +442,8 @@ type PlanCtx = {
   regionId?: string;
   /** 使用者指定這天想排的類型（空 = 原本的排法） */
   focus: ReadonlySet<FocusType>;
+  /** 正在放哪個班次的項目 */
+  transportId?: string;
 };
 
 const MEALS = [
@@ -484,6 +486,7 @@ function pushDraft(
     sortOrder: ctx.sort.n++,
     source: extra?.source ?? "auto",
     sourcePlaceId: extra?.sourcePlaceId ?? null,
+    transportId: ctx.transportId,
   });
   if (extra?.lat != null && extra?.lng != null) {
     ctx.lastCoord = { lat: extra.lat, lng: extra.lng };
@@ -1122,6 +1125,7 @@ export function generateItineraryPlan(input: GenerateInput): ItineraryPlan {
   // 跟上面 flight_info（outSegs/inSegs）完全並行、互不干擾；沒有 trip_transports
   // 資料的行程（今天所有既有行程）這段永遠是空陣列，等於沒有這段程式碼。
   type IndexedTransport = {
+    id?: string;
     legs: NormLeg[];
     mode: string;
     fromRegionId?: string;
@@ -1140,6 +1144,7 @@ export function generateItineraryPlan(input: GenerateInput): ItineraryPlan {
     if (sameDayInternal && dep) {
       const list = fusedByDate.get(dep.date) ?? [];
       list.push({
+        id: t.id,
         legs,
         mode: t.mode,
         fromRegionId: t.fromRegionId,
@@ -1150,12 +1155,12 @@ export function generateItineraryPlan(input: GenerateInput): ItineraryPlan {
     }
     if (t.direction !== "arriving" && dep) {
       const list = departuresByDate.get(dep.date) ?? [];
-      list.push({ legs, mode: t.mode });
+      list.push({ id: t.id, legs, mode: t.mode });
       departuresByDate.set(dep.date, list);
     }
     if (t.direction !== "departing" && arr) {
       const list = arrivalsByDate.get(arr.date) ?? [];
-      list.push({ legs, mode: t.mode });
+      list.push({ id: t.id, legs, mode: t.mode });
       arrivalsByDate.set(arr.date, list);
     }
   }
@@ -1281,12 +1286,14 @@ export function generateItineraryPlan(input: GenerateInput): ItineraryPlan {
 
     // ── Phase D：Region / 跨行程銜接的「抵達」──跟上面 flight_info 並行，互不干擾 ──
     for (const t of arrivalsByDate.get(date) ?? []) {
+      ctx.transportId = t.id;
       const cityStart = pushArrivalLegs(
         ctx,
         t.legs,
         transportBuffers(t.mode, options).arrive,
         `${MODE_EMOJI[t.mode] ?? "🚏"} 抵達 ${regionLabelOf(date)}`,
       );
+      ctx.transportId = undefined;
       if (cityStart != null) s = Math.max(s, cityStart);
     }
 
@@ -1301,7 +1308,9 @@ export function generateItineraryPlan(input: GenerateInput): ItineraryPlan {
       if (report == null) continue;
       switchRegion(ctx, t.fromRegionId);
       planDay(ctx, s, Math.min(e, report), 2, s > winStart ? 60 : 0);
+      ctx.transportId = t.id;
       pushDepartureLegs(ctx, t.legs, report, `${MODE_EMOJI[t.mode] ?? "🚏"} 前往下一站`);
+      ctx.transportId = undefined;
       const last = t.legs[t.legs.length - 1];
       s = last?.arr
         ? Math.max(s, Math.min(1439, last.arr.min + buf.arrive))
@@ -1324,12 +1333,13 @@ export function generateItineraryPlan(input: GenerateInput): ItineraryPlan {
 
     // ── Phase D：Region / 跨行程銜接的「出發」──晚點（planDay 之後）再實際推項目，
     // 順序才會跟一天的時間軸一致（沿用既有 inbound 的做法：先算壓縮量，最後才 push）。
-    const transportDepartures: { legs: NormLeg[]; report: number; label: string }[] = [];
+    const transportDepartures: { id?: string; legs: NormLeg[]; report: number; label: string }[] = [];
     for (const t of departuresByDate.get(date) ?? []) {
       const report = computeReportMin(t.legs, transportBuffers(t.mode, options).board);
       if (report == null) continue;
       e = Math.min(e, report);
       transportDepartures.push({
+        id: t.id,
         legs: t.legs,
         report,
         label: `${MODE_EMOJI[t.mode] ?? "🚏"} 前往下一站`,
@@ -1389,7 +1399,9 @@ export function generateItineraryPlan(input: GenerateInput): ItineraryPlan {
       );
     }
     for (const d of transportDepartures) {
+      ctx.transportId = d.id;
       pushDepartureLegs(ctx, d.legs, d.report, d.label);
+      ctx.transportId = undefined;
     }
 
     // 預先指派給今天、卻沒排進去的口袋名單店（例如那天選了別的類型、時間不夠）→ 放回候選池給後面幾天
