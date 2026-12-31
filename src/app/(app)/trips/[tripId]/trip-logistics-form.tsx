@@ -17,6 +17,7 @@ import type {
   FlightLeg,
   FlightPlanFrom,
 } from "@/lib/types";
+import { DateRangeField } from "@/components/date-range-field";
 import { cn } from "@/lib/utils";
 import { scheduleFromFlight, type MemberSchedule } from "@/lib/trip-members";
 import { locateStay, updateTripStays } from "./actions";
@@ -266,7 +267,7 @@ function DirectionEditor({
   );
 }
 
-const looksLikeUrl = (v: string) => /^https?:\/\//i.test(v.trim());
+const looksLikeUrl = (v: string) => /https?:\/\//i.test(v);
 
 /**
  * 住宿位置：貼 Google Maps 分享連結（精準）或地址（免費地理編碼，可能只到區域），
@@ -295,14 +296,20 @@ function StayLocationField({
     setLoading(true);
     setFailed(false);
     try {
-      const { result } = await locateStay(q);
+      let { result, busy } = await locateStay(q);
+      if (busy) {
+        // 查太快被擋：等一下自動再查一次，不要說成找不到
+        await new Promise((r) => setTimeout(r, 2200));
+        if (latestQuery.current !== q) return;
+        ({ result, busy } = await locateStay(q));
+      }
       if (latestQuery.current !== q) return;
       if (!result) {
         setFailed(true);
         return;
       }
-      const isLink = looksLikeUrl(q);
-      const address = isLink ? result.address ?? stay.address : q;
+      const isLink = Boolean(result.mapUrl);
+      const address = isLink ? result.address ?? "" : q;
       onPatch({
         lat: result.lat,
         lng: result.lng,
@@ -373,13 +380,17 @@ function StayLocationField({
           >
             <MapPin className="size-3.5 shrink-0" />
             {stay.precision === "area"
-              ? "只找到大概區域，改貼 Google Maps 分享連結會更準"
+              ? stay.mapUrl
+                ? "只抓到大概位置，地圖上的點可能會偏"
+                : "只找到大概區域，改貼 Google Maps 分享連結會更準"
               : "已定位"}
           </span>
         ) : failed ? (
           <span className="flex items-center gap-1 text-danger">
             <MapPin className="size-3.5 shrink-0" />
-            找不到這個地址，改貼 Google Maps 分享連結最準
+            {looksLikeUrl(text)
+              ? "讀不到這個連結的位置，請改貼地址"
+              : "找不到這個地址，改貼 Google Maps 分享連結最準"}
           </span>
         ) : text.trim() ? (
           <button
@@ -541,8 +552,17 @@ export function MyTravelForm({
     planFrom,
   };
   const derived = scheduleFromFlight(flightPayload);
+  const flightChanged =
+    JSON.stringify(flightPayload) !==
+    JSON.stringify({
+      outbound: cleanLegs(flightInfo.outbound),
+      inbound: cleanLegs(flightInfo.inbound),
+      planFrom: flightInfo.planFrom,
+    });
   const start = startEdit ?? derived.start ?? schedule?.start ?? tripStart ?? "";
   const end = endEdit ?? derived.end ?? schedule?.end ?? tripEnd ?? "";
+  const unsaved =
+    flightChanged || Boolean(schedule && (schedule.start !== start || schedule.end !== end));
   const hasAnyFlight =
     outbound.some((l) => l.departAt) || inbound.some((l) => l.departAt);
   const googleFlightsHref = `https://www.google.com/travel/flights?q=${encodeURIComponent(
@@ -555,29 +575,19 @@ export function MyTravelForm({
       <input type="hidden" name="flightInfo" value={JSON.stringify(flightPayload)} />
 
       <div className="grid grid-cols-2 gap-2.5">
-        <label className="text-xs font-bold text-ink-faint">
-          我哪天到
-          <input
-            type="date"
-            name="startDate"
-            required
-            value={start}
-            onChange={(e) => setStart(e.target.value)}
-            className={fieldClass}
-          />
-        </label>
-        <label className="text-xs font-bold text-ink-faint">
-          我哪天離開
-          <input
-            type="date"
-            name="endDate"
-            required
-            min={start || undefined}
-            value={end}
-            onChange={(e) => setEnd(e.target.value)}
-            className={fieldClass}
-          />
-        </label>
+        <DateRangeField
+          className="col-span-2"
+          startLabel="我哪天到"
+          endLabel="我哪天離開"
+          startName="startDate"
+          endName="endDate"
+          value={{ start, end }}
+          onChange={(v) => {
+            // 只記住真的改過的那個，另一個繼續跟著航班
+            if (v.start !== start) setStart(v.start);
+            if (v.end !== end) setEnd(v.end);
+          }}
+        />
         <TimeField
           label="幾點到"
           name="arriveTime"
@@ -695,7 +705,13 @@ export function MyTravelForm({
           </button>
         )}
       </div>
-      <FormMessage state={clearMsg ? { error: clearMsg } : state} />
+      {unsaved && (
+        <p role="status" className="text-xs font-bold text-coral">
+          <span className="block">還沒儲存</span>
+          <span className="block">按下儲存，整趟日期才會跟著改</span>
+        </p>
+      )}
+      <FormMessage state={clearMsg ? { error: clearMsg } : unsaved && state.ok ? {} : state} />
     </form>
   );
 }
@@ -716,9 +732,9 @@ function TimeField({
     <label className="text-xs font-bold text-ink-faint">
       {label}（{fromFlight ? "依航班" : "選填"}）
       {fromFlight ? (
-        <input type="time" value={timePart(fromFlight)} readOnly className={cn(fieldClass, "opacity-70")} />
+        <input key="flight" type="time" value={timePart(fromFlight)} readOnly className={cn(fieldClass, "opacity-70")} />
       ) : (
-        <input type="time" name={name} defaultValue={timePart(saved ?? "")} className={fieldClass} />
+        <input key="manual" type="time" name={name} defaultValue={timePart(saved ?? "")} className={fieldClass} />
       )}
     </label>
   );
@@ -728,8 +744,10 @@ function TimeField({
 export function StaysForm({
   tripId,
   accommodationInfo,
+  tripStart,
 }: {
   tripId: string;
+  tripStart: string | null;
   accommodationInfo: Accommodation[];
 }) {
   const [stays, setStays] = useState<Accommodation[]>(accommodationInfo);
@@ -802,26 +820,14 @@ export function StaysForm({
               stay={stay}
               onPatch={(patch) => updateStay(i, patch)}
             />
-            <div className="grid grid-cols-2 gap-2">
-              <label className="text-xs font-bold text-ink-faint">
-                Check-in
-                <input
-                  type="date"
-                  value={stay.checkIn ?? ""}
-                  onChange={(e) => updateStay(i, { checkIn: e.target.value })}
-                  className={fieldClass}
-                />
-              </label>
-              <label className="text-xs font-bold text-ink-faint">
-                Check-out
-                <input
-                  type="date"
-                  value={stay.checkOut ?? ""}
-                  onChange={(e) => updateStay(i, { checkOut: e.target.value })}
-                  className={fieldClass}
-                />
-              </label>
-            </div>
+            <DateRangeField
+              startLabel="Check-in"
+              endLabel="Check-out"
+              value={{ start: stay.checkIn ?? "", end: stay.checkOut ?? "" }}
+              onChange={(v) => updateStay(i, { checkIn: v.start, checkOut: v.end })}
+              openAt={stays[i - 1]?.checkOut || tripStart || undefined}
+              clearable
+            />
           </div>
         ))}
       </div>

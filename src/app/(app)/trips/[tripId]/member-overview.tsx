@@ -66,21 +66,10 @@ export function MemberOverview({
   members: TripMember[];
   tripDays: string[];
 }) {
-  const [pending, start] = useTransition();
-  const [error, setError] = useState<string | null>(null);
   const filled = members.filter((m) => m.schedule);
   if (tripDays.length === 0) return null;
 
   const total = tripDays.length;
-  const everyone = filled.length === members.length;
-  const extra = everyone
-    ? tripDays.filter((d) => !members.some((m) => isPresent(m, d))).length
-    : 0;
-  // 頭尾有沒有人在的日子才能縮短；夾在中間的空檔只提醒
-  const canFit =
-    extra > 0 &&
-    (!members.some((m) => isPresent(m, tripDays[0])) ||
-      !members.some((m) => isPresent(m, tripDays[total - 1])));
   const step = Math.ceil(total / 7);
 
   return (
@@ -138,23 +127,43 @@ export function MemberOverview({
           還有 {members.length - filled.length} 人沒填，先當作全程參加
         </p>
       )}
-      {canFit && (
-        <p className="text-[11px] font-medium text-ink-faint">
-          有 {extra} 天沒有人在
-          <button
-            type="button"
-            disabled={pending}
-            onClick={() =>
-              start(async () => setError((await fitTripToMembers(tripId)).error ?? null))
-            }
-            className="ml-2 font-bold text-brand hover:underline disabled:opacity-60"
-          >
-            {pending ? "調整中…" : "縮成剛好涵蓋大家"}
-          </button>
-        </p>
-      )}
+      <FitDates tripId={tripId} members={members} tripDays={tripDays} />
+    </div>
+  );
+}
+
+/** 大家都填了，頭尾卻有沒人在的日子 → 提供一鍵縮短（一個人的行程也適用） */
+export function FitDates({
+  tripId,
+  members,
+  tripDays,
+}: {
+  tripId: string;
+  members: TripMember[];
+  tripDays: string[];
+}) {
+  const [pending, start] = useTransition();
+  const [error, setError] = useState<string | null>(null);
+  if (tripDays.length === 0 || members.some((m) => !m.schedule)) return null;
+
+  const empty = tripDays.filter((d) => !members.some((m) => isPresent(m, d)));
+  // 夾在中間的空檔縮不掉
+  if (!empty.includes(tripDays[0]) && !empty.includes(tripDays[tripDays.length - 1])) return null;
+  return (
+    <div className="text-xs font-medium text-ink-faint">
+      <span>
+        整趟目前是 {md(tripDays[0])}–{md(tripDays[tripDays.length - 1])}，其中 {empty.length} 天沒有人在
+      </span>
+      <button
+        type="button"
+        disabled={pending}
+        onClick={() => start(async () => setError((await fitTripToMembers(tripId)).error ?? null))}
+        className="ml-2 font-bold text-brand hover:underline disabled:opacity-60"
+      >
+        {pending ? "調整中…" : members.length > 1 ? "縮成剛好涵蓋大家" : "改成我的日期"}
+      </button>
       {error && (
-        <p role="alert" className="text-xs font-bold" style={{ color: "var(--danger)" }}>
+        <p role="alert" className="font-bold" style={{ color: "var(--danger)" }}>
           {error}
         </p>
       )}

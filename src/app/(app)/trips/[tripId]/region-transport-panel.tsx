@@ -5,7 +5,7 @@ import { AlertTriangle, Globe2, Loader2, Plus, Route, Trash2 } from "lucide-reac
 import type { TransportDirection, TransportLeg, TransportMode } from "@/lib/types";
 import { CURRENCY_OPTIONS } from "@/lib/money";
 import { cn } from "@/lib/utils";
-import { DateOrderGuard } from "@/components/date-order-guard";
+import { DateRangeField } from "@/components/date-range-field";
 import { SubmitButton } from "@/components/submit-button";
 import { isRide, transportModeOf, type Place, type RouteOption } from "@/lib/transit/shared";
 import { RoutePlanner } from "./route-planner";
@@ -44,10 +44,13 @@ export function RegionTransportPanel({
   tripId,
   tripDestination,
   tripDays = [],
+  myStart,
 }: {
   tripId: string;
   tripDestination: string;
   tripDays?: string[];
+  /** 我哪天到；日曆從這天的月份打開 */
+  myStart?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [regions, setRegions] = useState<RegionRow[] | null>(null);
@@ -76,6 +79,8 @@ export function RegionTransportPanel({
       (d) => !regions.some((r) => d >= r.start_date && d <= r.end_date),
     );
   }, [regions, tripDays]);
+
+  const openAt = myStart ?? tripDays[0];
 
   return (
     <div className="rounded-[20px] border border-line bg-card p-3.5">
@@ -117,7 +122,7 @@ export function RegionTransportPanel({
             </p>
           )}
 
-          <AddStopForm tripId={tripId} tripDays={tripDays} onChanged={reload} />
+          <AddStopForm tripId={tripId} tripDays={tripDays} openAt={openAt} onChanged={reload} />
 
           {regions && regions.length > 1 && (
             <SegmentTimeline
@@ -134,6 +139,7 @@ export function RegionTransportPanel({
             </summary>
           <RegionList
             tripId={tripId}
+            openAt={openAt}
             regions={regions}
             pending={pending}
             onChanged={reload}
@@ -143,6 +149,7 @@ export function RegionTransportPanel({
 
           <TransportList
             tripId={tripId}
+            openAt={openAt}
             regions={regions ?? []}
             transports={transports}
             pending={pending}
@@ -163,10 +170,12 @@ export function RegionTransportPanel({
 function AddStopForm({
   tripId,
   tripDays,
+  openAt,
   onChanged,
 }: {
   tripId: string;
   tripDays: string[];
+  openAt?: string;
   onChanged: () => void;
 }) {
   const [error, setError] = useState<string | null>(null);
@@ -192,12 +201,16 @@ function AddStopForm({
     >
       <p className="text-xs font-bold text-ink-soft">中途去別的地方</p>
       <input type="hidden" name="tripId" value={tripId} />
-      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
-        <input name="place" required maxLength={80} placeholder="地點，例：越後湯澤" aria-label="地點" className={cn(fieldClass, "col-span-2 sm:col-span-1")} />
-        <input type="date" name="startDate" required min={min} max={max} aria-label="哪天去" className={fieldClass} />
-        <input type="date" name="endDate" required min={min} max={max} aria-label="待到哪天" className={fieldClass} />
-      </div>
-      <DateOrderGuard />
+      <input name="place" required maxLength={80} placeholder="地點，例：越後湯澤" aria-label="地點" className={fieldClass} />
+      <DateRangeField
+        startLabel="哪天去"
+        endLabel="待到哪天"
+        startName="startDate"
+        endName="endDate"
+        min={min}
+        max={max}
+        openAt={openAt}
+      />
       <SubmitButton
         className="tide-btn !px-4 !py-1.5 !text-xs"
         icon={<Plus className="size-3.5" />}
@@ -337,6 +350,7 @@ function SegmentTimeline({
 
 function RegionList({
   tripId,
+  openAt,
   regions,
   pending,
   onChanged,
@@ -344,6 +358,7 @@ function RegionList({
   start,
 }: {
   tripId: string;
+  openAt?: string;
   regions: RegionRow[] | null;
   pending: boolean;
   onChanged: () => void;
@@ -472,18 +487,16 @@ function RegionList({
                 </option>
               ))}
             </select>
-            <input
-              type="date"
-              value={startDate}
-              onChange={(e) => setStartDate(e.target.value)}
-              className={fieldClass}
-            />
-            <input
-              type="date"
-              value={endDate}
-              onChange={(e) => setEndDate(e.target.value)}
-              className={fieldClass}
-            />
+              <DateRangeField
+                className="col-span-full"
+                value={{ start: startDate, end: endDate }}
+                onChange={(v) => {
+                  setStartDate(v.start);
+                  setEndDate(v.end);
+                }}
+                openAt={openAt}
+                clearable
+              />
           </div>
           <div className="flex gap-2">
             <button
@@ -523,6 +536,7 @@ function emptyLegList(): TransportLeg[] {
 
 function TransportList({
   tripId,
+  openAt,
   regions,
   transports,
   pending,
@@ -531,6 +545,7 @@ function TransportList({
   start,
 }: {
   tripId: string;
+  openAt?: string;
   regions: RegionRow[];
   transports: TransportRow[] | null;
   pending: boolean;
@@ -545,6 +560,21 @@ function TransportList({
   const [toRegionId, setToRegionId] = useState("");
   const [legs, setLegs] = useState<TransportLeg[]>(emptyLegList());
 
+  // 時間先帶入那段的日期（09:00），不要讓選擇器從今天開始；使用者改過就不動
+  const [filled, setFilled] = useState("");
+  function prefill(date?: string) {
+    if (!date) return;
+    const at = `${date}T09:00`;
+    setLegs((cur) =>
+      cur.map((l, i) =>
+        i === 0 && (!l.departAt || l.departAt === filled) && (!l.arriveAt || l.arriveAt === filled)
+          ? { ...l, departAt: at, arriveAt: at }
+          : l,
+      ),
+    );
+    setFilled(at);
+  }
+
   function updateLeg(i: number, patch: Partial<TransportLeg>) {
     setLegs((cur) => cur.map((l, idx) => (idx === i ? { ...l, ...patch } : l)));
   }
@@ -557,7 +587,11 @@ function TransportList({
     fd.set("mode", mode);
     fd.set("fromRegionId", direction === "arriving" ? "" : fromRegionId);
     fd.set("toRegionId", direction === "departing" ? "" : toRegionId);
-    fd.set("legs", JSON.stringify(legs));
+    // 抵達時間還是自動帶入的值 = 沒填
+    fd.set(
+      "legs",
+      JSON.stringify(legs.map((l) => (l.arriveAt === l.departAt ? { ...l, arriveAt: "" } : l))),
+    );
     start(async () => {
       const res = await upsertTripTransport(fd);
       if (res.error) setMsg(res.error);
@@ -649,7 +683,10 @@ function TransportList({
             {direction !== "arriving" && (
               <select
                 value={fromRegionId}
-                onChange={(e) => setFromRegionId(e.target.value)}
+                onChange={(e) => {
+                  setFromRegionId(e.target.value);
+                  if (!toRegionId) prefill(regions.find((r) => r.id === e.target.value)?.end_date);
+                }}
                 className={fieldClass}
               >
                 <option value="">從哪個區段出發</option>
@@ -663,7 +700,10 @@ function TransportList({
             {direction !== "departing" && (
               <select
                 value={toRegionId}
-                onChange={(e) => setToRegionId(e.target.value)}
+                onChange={(e) => {
+                  setToRegionId(e.target.value);
+                  prefill(regions.find((r) => r.id === e.target.value)?.start_date);
+                }}
                 className={fieldClass}
               >
                 <option value="">抵達哪個區段</option>
@@ -768,7 +808,10 @@ function TransportList({
       ) : (
         <button
           type="button"
-          onClick={() => setAdding(true)}
+          onClick={() => {
+            setAdding(true);
+            prefill(openAt);
+          }}
           className="inline-flex items-center gap-1 text-xs font-bold text-brand"
         >
           <Plus className="size-3.5" /> 新增銜接交通

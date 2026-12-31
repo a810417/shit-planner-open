@@ -19,6 +19,7 @@ import {
   parseGoogleMapsUrl,
 } from "@/lib/places/gmaps";
 import { geocodeText, reverseGeocode } from "@/lib/places/geocode";
+import { locateParsedLink } from "@/lib/places/locate";
 import { inferCategory } from "@/lib/places/classify";
 import {
   extractGoogleListId,
@@ -108,14 +109,17 @@ async function resolveRaw(input: string): Promise<ResolvedPlace> {
         out.regionKey = rev.regionKey ?? undefined;
         geo = rev;
       }
-    } else if (out.name) {
-      const g = await geocodeText(out.name);
-      if (g) {
-        out.lat = g.lat;
-        out.lng = g.lng;
-        out.address = g.displayName;
-        out.regionKey = g.regionKey ?? undefined;
-        geo = g;
+    } else {
+      const hit = await locateParsedLink(p, 2);
+      if (hit) {
+        const rev = await reverseGeocode(hit.lat, hit.lng);
+        out.lat = hit.lat;
+        out.lng = hit.lng;
+        out.name = out.name ?? hit.name;
+        out.address = hit.address ?? rev?.displayName;
+        out.regionKey = rev?.regionKey ?? undefined;
+        geo = rev;
+        if (hit.precision === "area") out.note = "這是大概位置，請在地圖上確認一下。";
       } else {
         out.note = "連結裡沒有座標，也查不到，請手動補經緯度。";
       }

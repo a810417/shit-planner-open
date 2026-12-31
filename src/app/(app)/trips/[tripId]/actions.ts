@@ -181,10 +181,10 @@ export async function updateTripStays(
  */
 export async function locateStay(
   input: string,
-): Promise<{ result: LocateResult | null }> {
+): Promise<{ result: LocateResult | null; busy?: boolean }> {
   const { user } = await requireUser();
   if (typeof input !== "string") return { result: null };
-  if (!(await trySlot(`locate:${user.id}`, 2000))) return { result: null };
+  if (!(await trySlot(`locate:${user.id}`, 2000))) return { result: null, busy: true };
   const result = await locateStayInput(input.slice(0, 2048));
   if (result?.mapUrl && !isGoogleMapsUrl(result.mapUrl)) {
     result.mapUrl = undefined;

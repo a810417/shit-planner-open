@@ -10,10 +10,13 @@
 import { geocodeText, reverseGeocode } from "./geocode";
 import {
   expandShortLink,
-  isGoogleMapsUrl,
+  findGoogleMapsUrl,
   isShortLink,
   parseGoogleMapsUrl,
+  type GmapsParsed,
 } from "./gmaps";
+import { haversineKm } from "@/lib/map/geo";
+import { s2CellToLatLng } from "./s2";
 
 /** exact = 地點本身（連結座標 / 完整地址命中）；area = 只到街道或行政區中心 */
 export type GeoPrecision = "exact" | "area";
@@ -104,6 +107,41 @@ export async function locateAddress(
   return null;
 }
 
+/** 連結文字「店名, 地址…」的店名；開頭是郵遞區號 / 門牌的就不猜 */
+function nameFromText(text?: string): string | undefined {
+  if (!text) return undefined;
+  const [first, ...rest] = text.split(/[,，]/);
+  const name = first.trim();
+  return rest.length > 0 && name && !/^[〒\d]/.test(name) ? name.slice(0, 100) : undefined;
+}
+
+/** 代碼座標偶爾會偏掉幾公里，查到的地點在這個距離內才算同一個地方 */
+const SAME_PLACE_KM = 5;
+
+/**
+ * 連結沒有座標時：用連結裡的店名 / 地址去查，再用地點代碼換算的大概位置核對，
+ * 避免查到別的城市的同名店家。都查不到就用大概位置（標成 area）。
+ */
+export async function locateParsedLink(
+  p: GmapsParsed,
+  maxTries = 4,
+): Promise<LocateResult | null> {
+  const rough = p.placeId ? s2CellToLatLng(p.placeId.split(":")[0]) : null;
+  const name = p.name ?? nameFromText(p.text);
+  const near = (g: LocateResult) =>
+    !rough || haversineKm([rough.lat, rough.lng], [g.lat, g.lng]) <= SAME_PLACE_KM;
+
+  if (p.text) {
+    const hit = await locateAddress(p.text, maxTries);
+    // 有代碼可以核對而且對得上才算準；沒得核對就當大概位置
+    if (hit && near(hit) && (hit.precision === "exact" || !rough)) {
+      return { ...hit, precision: rough ? hit.precision : "area", name, address: p.name ? hit.address : p.text };
+    }
+  }
+  if (!rough) return null;
+  return { ...rough, precision: "area", name, address: p.name ? undefined : p.text };
+}
+
 /** 連結或地址都吃；查不到回 null */
 export async function locateStayInput(
   input: string,
@@ -111,37 +149,21 @@ export async function locateStayInput(
   const raw = input.trim().slice(0, 2048);
   if (!raw) return null;
 
-  if (isGoogleMapsUrl(raw)) {
-    const full = isShortLink(raw) ? await expandShortLink(raw) : raw;
-    const p = parseGoogleMapsUrl(full);
-    const mapUrl = raw;
-    if (p.lat != null && p.lng != null) {
-      const rev = await reverseGeocode(p.lat, p.lng);
-      return {
-        lat: p.lat,
-        lng: p.lng,
-        precision: "exact",
-        name: p.name,
-        address: rev?.displayName || undefined,
-        mapUrl,
-      };
-    }
-    // 連結沒帶座標（少見）→ 退回用店名查
-    if (p.name) {
-      const g = await geocodeText(p.name);
-      if (g) {
-        return {
-          lat: g.lat,
-          lng: g.lng,
-          precision: "area",
-          name: p.name,
-          address: g.displayName,
-          mapUrl,
-        };
-      }
-    }
-    return null;
-  }
+  const link = findGoogleMapsUrl(raw);
+  if (!link) return locateAddress(raw);
 
-  return locateAddress(raw);
+  const p = parseGoogleMapsUrl(isShortLink(link) ? await expandShortLink(link) : link);
+  if (p.lat != null && p.lng != null) {
+    const rev = await reverseGeocode(p.lat, p.lng);
+    return {
+      lat: p.lat,
+      lng: p.lng,
+      precision: "exact",
+      name: p.name,
+      address: rev?.displayName || undefined,
+      mapUrl: link,
+    };
+  }
+  const hit = await locateParsedLink(p);
+  return hit && { ...hit, mapUrl: link };
 }

@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { DateOrderGuard } from "@/components/date-order-guard";
+import { DateRangeField } from "@/components/date-range-field";
 import { notFound } from "next/navigation";
 import type { Metadata } from "next";
-import { ArrowLeft, CalendarRange, MapPin } from "lucide-react";
+import { ArrowLeft, MapPin } from "lucide-react";
 import { requireUser } from "@/lib/auth";
 import type { Accommodation, Expense, ItineraryItem } from "@/lib/types";
 import { normalizeFlightInfo } from "@/lib/types";
@@ -18,7 +18,7 @@ import { RegionTransportPanel } from "./region-transport-panel";
 import { ChainPanel } from "./chain-panel";
 import { MyTravelForm, StaysForm } from "./trip-logistics-form";
 import { ClaimFlightButton } from "./claim-flight-button";
-import { MemberOverview } from "./member-overview";
+import { FitDates, MemberOverview } from "./member-overview";
 import { RefreshOnFocus } from "@/components/refresh-on-focus";
 import { buildTripMembers } from "@/lib/trip-members";
 import { FlightProgress } from "./flight-progress";
@@ -248,31 +248,13 @@ export default async function TripDetailPage({ params }: RouteParams) {
               className={fieldClass}
             />
           </label>
-          <div className="flex flex-col gap-2.5 sm:flex-row">
-            <label className="flex-1 text-xs font-bold text-ink-faint">
-              <span className="flex items-center gap-1">
-                <CalendarRange className="size-3.5" /> 開始日期
-              </span>
-              <input
-                type="date"
-                name="startDate"
-                defaultValue={trip.start_date ?? ""}
-                className={fieldClass}
-              />
-            </label>
-            <label className="flex-1 text-xs font-bold text-ink-faint">
-              <span className="flex items-center gap-1">
-                <CalendarRange className="size-3.5" /> 結束日期
-              </span>
-              <input
-                type="date"
-                name="endDate"
-                defaultValue={trip.end_date ?? ""}
-                className={fieldClass}
-              />
-                <DateOrderGuard />
-            </label>
-          </div>
+          <DateRangeField
+            key={`${trip.start_date}|${trip.end_date}`}
+            startName="startDate"
+            endName="endDate"
+            defaultValue={{ start: trip.start_date ?? "", end: trip.end_date ?? "" }}
+            clearable
+          />
           {tripMembers.some((m) => m.schedule) && (
             <p className="text-[11px] font-medium text-ink-faint">
               團員填的日期會自動包含在內，不會被這裡縮掉
@@ -347,7 +329,7 @@ export default async function TripDetailPage({ params }: RouteParams) {
           />
         )}
         <MyTravelForm
-          key={myFlight ? "mine" : "empty"}
+          key={claimable ? "claimable" : "mine"}
           tripId={trip.id}
           flightInfo={flightInfo}
           schedule={mySchedule}
@@ -359,12 +341,19 @@ export default async function TripDetailPage({ params }: RouteParams) {
       </Collapsible>
 
       <Collapsible title="住宿">
-        <StaysForm tripId={trip.id} accommodationInfo={accommodations} />
+        <StaysForm
+          tripId={trip.id}
+          accommodationInfo={accommodations}
+          tripStart={trip.start_date}
+        />
       </Collapsible>
 
       {/* 逐日行程 */}
       <section className="space-y-3">
         <h2 className="text-xl font-bold text-ink">逐日行程 · ITINERARY</h2>
+        {members.length === 1 && (
+          <FitDates tripId={trip.id} members={tripMembers} tripDays={tripDays} />
+        )}
         <GeneratePanel
           tripId={trip.id}
           hasDates={Boolean(trip.start_date && trip.end_date)}
@@ -375,8 +364,9 @@ export default async function TripDetailPage({ params }: RouteParams) {
           tripId={trip.id}
           tripDestination={trip.destination}
           tripDays={tripDays}
+          myStart={mySchedule?.start}
         />
-        <ChainPanel tripId={trip.id} destination={trip.destination} endDate={trip.end_date} />
+        <ChainPanel key={trip.end_date} tripId={trip.id} destination={trip.destination} endDate={trip.end_date} />
         <p className="text-xs font-medium text-ink-faint">
           拖曳左側握把可調整順序；多日檢視可跨天拖，或用項目上的「移到」下拉換天。
         </p>

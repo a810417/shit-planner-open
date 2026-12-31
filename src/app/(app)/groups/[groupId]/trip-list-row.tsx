@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useState } from "react";
 import { ChevronRight, MapPin, Pencil, Trash2 } from "lucide-react";
 import { ConfirmSubmitButton } from "@/components/confirm-submit-button";
-import { DateOrderGuard } from "@/components/date-order-guard";
+import { DateRangeField } from "@/components/date-range-field";
 import { SubmitButton } from "@/components/submit-button";
 import { deleteTrip, updateTripBasics } from "../../trips/[tripId]/actions";
 
@@ -54,23 +54,12 @@ export function TripListRow({
             aria-label="目的地"
             className="tide-field"
           />
-          <div className="flex flex-col gap-2.5 sm:flex-row">
-            <input
-              type="date"
-              name="startDate"
-              defaultValue={trip.start_date ?? ""}
-              aria-label="開始日期"
-              className="tide-field"
-            />
-            <input
-              type="date"
-              name="endDate"
-              defaultValue={trip.end_date ?? ""}
-              aria-label="結束日期"
-              className="tide-field"
-            />
-            <DateOrderGuard />
-          </div>
+          <DateRangeField
+            startName="startDate"
+            endName="endDate"
+            defaultValue={{ start: trip.start_date ?? "", end: trip.end_date ?? "" }}
+            clearable
+          />
           <div className="flex items-center gap-2">
             <SubmitButton
               className="tide-btn !px-4 !py-2 !text-xs"

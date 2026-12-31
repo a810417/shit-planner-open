@@ -3,6 +3,7 @@
 import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Link2, Loader2, Plus, Unlink } from "lucide-react";
+import { DateRangeField } from "@/components/date-range-field";
 import { cn } from "@/lib/utils";
 import {
   createChainTrip,
@@ -172,18 +173,15 @@ export function ChainPanel({
                   onChange={(e) => setNextDestination(e.target.value)}
                   className={fieldClass}
                 />
-                <input
-                  type="date"
-                  value={nextStart}
-                  onChange={(e) => setNextStart(e.target.value)}
-                  className={fieldClass}
-                />
-                <input
-                  type="date"
-                  value={nextEnd}
-                  onChange={(e) => setNextEnd(e.target.value)}
-                  className={fieldClass}
-                />
+              <DateRangeField
+                className="col-span-full"
+                value={{ start: nextStart, end: nextEnd }}
+                onChange={(v) => {
+                  setNextStart(v.start);
+                  setNextEnd(v.end);
+                }}
+                clearable
+              />
               </div>
               <div className="flex gap-2">
                 <button

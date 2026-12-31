@@ -217,14 +217,12 @@ export function ItineraryBoard({
   const [, startTransition] = useTransition();
 
   // 單日檢視：預設停在「今天」那天（依行程範圍夾頭尾）
-  const [activeDayKey, setActiveDayKey] = useState<string>(
+  const [pickedDayKey, setActiveDayKey] = useState<string>(
     () => realDays[pickTodayIndex(realDays)] ?? NONE_KEY,
   );
   const fallbackDayKey = shownDays[pickTodayIndex(shownDays)] ?? NONE_KEY;
-  // 只在「真的換得到別天」時才改，避免唯讀模式沒有任何日期時一直重設（無限重繪）
-  if (!shownKeys.includes(activeDayKey) && activeDayKey !== fallbackDayKey) {
-    setActiveDayKey(fallbackDayKey);
-  }
+  // 行程日期改了、原本停的那天不見了 → 直接改看別天（不能先用舊的那天畫，會當掉）
+  const activeDayKey = shownKeys.includes(pickedDayKey) ? pickedDayKey : fallbackDayKey;
 
   // 多日（週）檢視：一次最多 7 天的視窗，預設從「今天」起算
   const maxWeekStart = Math.max(0, shownDays.length - WEEK);

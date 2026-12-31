@@ -11,14 +11,19 @@ export type GmapsParsed = {
   lat?: number;
   lng?: number;
   placeId?: string;
+  /** 連結裡帶的店名 / 地址文字（手機 App 分享的連結常常只有這個，沒有座標） */
+  text?: string;
 };
+
+/** google.com、google.co.jp、google.com.tw…；google.別的網域.com 不算 */
+const GOOGLE_DOMAIN = /(^|\.)google\.(com|[a-z]{2}|com?\.[a-z]{2})$/i;
 
 const SHORT_HOSTS = ["maps.app.goo.gl", "goo.gl", "g.co"];
 
 /** 只信任 Google 自家網域 —— 展開短網址跟隨轉址時，每一跳都必須落在這裡 */
 function isGoogleHost(hostname: string): boolean {
   return (
-    /(^|\.)google\.[a-z.]+$/i.test(hostname) ||
+    GOOGLE_DOMAIN.test(hostname) ||
     /(^|\.)goo\.gl$/i.test(hostname) ||
     hostname.toLowerCase() === "g.co"
   );
@@ -28,12 +33,18 @@ export function isGoogleMapsUrl(raw: string): boolean {
   try {
     const u = new URL(raw.trim());
     return (
-      /(^|\.)google\.[a-z.]+$/.test(u.hostname) ||
+      GOOGLE_DOMAIN.test(u.hostname) ||
       SHORT_HOSTS.includes(u.hostname)
     );
   } catch {
     return false;
   }
+}
+
+/** 從貼上的整段文字裡找出 Google Maps 連結（App 分享時常會連店名一起複製） */
+export function findGoogleMapsUrl(text: string): string | null {
+  const urls = text.match(/https?:\/\/[^\s<>"']+/gi) ?? [];
+  return urls.map((u) => u.replace(/[)\]，。、）」]+$/, "")).find(isGoogleMapsUrl) ?? null;
 }
 
 export function isShortLink(raw: string): boolean {
@@ -56,12 +67,23 @@ export async function expandShortLink(raw: string): Promise<string> {
       const u = new URL(url);
       if (u.protocol !== "https:" && u.protocol !== "http:") return raw;
       if (!isGoogleHost(u.hostname)) return raw;
+      // 同意頁 / 驗證頁：真正的網址在 continue 裡
+      const next = u.searchParams.get("continue");
+      if (next && /^(consent\.|.*\/sorry)/.test(u.hostname + u.pathname)) {
+        url = next;
+        continue;
+      }
+      // 已經看得出是哪裡就不用再連過去
+      if (hop > 0) {
+        const p = parseGoogleMapsUrl(url);
+        if (p.lat != null || p.placeId || p.text) return url;
+      }
 
       const res = await fetch(url, {
         method: "GET",
         redirect: "manual",
         headers: { "User-Agent": API_USER_AGENT },
-        signal: AbortSignal.timeout(8000),
+        signal: AbortSignal.timeout(5000),
       });
 
       if (res.status >= 300 && res.status < 400) {
@@ -117,7 +139,7 @@ export function parseGoogleMapsUrl(raw: string): GmapsParsed {
   // ?q=lat,lng 或 ?query=lat,lng
   if (out.lat == null) {
     const m = url.match(
-      /[?&](?:q|query|destination)=(-?\d+\.\d+),(-?\d+\.\d+)/,
+      /[?&](?:q|query|destination|ll)=(-?\d+\.\d+)(?:,|%2C)(?:\+|%20)*(-?\d+\.\d+)/i,
     );
     if (m) {
       out.lat = Number(m[1]);
@@ -125,9 +147,20 @@ export function parseGoogleMapsUrl(raw: string): GmapsParsed {
     }
   }
 
+  // ?q=店名, 地址
+  try {
+    const q = new URL(url).searchParams;
+    const text = (q.get("q") ?? q.get("query") ?? q.get("destination") ?? "").trim();
+    if (text && !/^-?\d+(\.\d+)?\s*,\s*-?\d+(\.\d+)?$/.test(text)) out.text = text.slice(0, 300);
+  } catch {
+    // 不是完整網址就略過
+  }
+  if (!out.text && out.name) out.text = out.name;
+
   // place_id
   out.placeId =
     firstMatch(url, /[?&]query_place_id=([^&]+)/) ||
+    firstMatch(url, /[?&]ftid=(0x[0-9a-f]+(?::|%3A)0x[0-9a-f]+)/i)?.replace(/%3A/i, ":") ||
     firstMatch(url, /!1s(0x[0-9a-f]+:0x[0-9a-f]+)/i) ||
     firstMatch(url, /[?&]place_id=([^&]+)/);
 

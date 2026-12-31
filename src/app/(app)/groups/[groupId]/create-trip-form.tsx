@@ -1,8 +1,8 @@
 "use client";
 
 import { useActionState } from "react";
-import { CalendarRange, MapPin, Plus } from "lucide-react";
-import { DateOrderGuard } from "@/components/date-order-guard";
+import { MapPin, Plus } from "lucide-react";
+import { DateRangeField } from "@/components/date-range-field";
 import { SubmitButton } from "@/components/submit-button";
 import { CURRENCY_OPTIONS } from "@/lib/money";
 import { createTrip, type TripFormState } from "./actions";
@@ -33,22 +33,7 @@ export function CreateTripForm({
           className="tide-field"
         />
       </div>
-      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
-        <label className="flex flex-1 items-center gap-2 text-sm text-ink-faint">
-          <CalendarRange className="size-4 shrink-0" />
-          <input
-            id="create-trip-start-date"
-            type="date"
-            name="startDate"
-            className="tide-field"
-          />
-        </label>
-        <span className="hidden text-ink-faint sm:inline">→</span>
-        <label className="flex flex-1 items-center gap-2 text-sm text-ink-faint">
-          <input type="date" name="endDate" className="tide-field" />
-          <DateOrderGuard />
-        </label>
-      </div>
+      <DateRangeField startName="startDate" endName="endDate" clearable />
       <label className="flex items-center gap-2 text-sm text-ink-faint">
         幣別
         <select name="currency" defaultValue="TWD" className="tide-field">

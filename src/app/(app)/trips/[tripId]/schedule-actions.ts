@@ -66,15 +66,23 @@ export async function saveMySchedule(
   });
   if (flightErr) return { error: "儲存失敗，請再試一次。" };
 
-  const { error } = await supabase.from("trip_member_schedules").upsert({
-    trip_id: tripId,
-    user_id: user.id,
-    start_date: start,
-    end_date: end,
-    arrive_at: arriveAt,
-    leave_at: leaveAt,
-    updated_at: now,
-  });
+  const saveDates = () =>
+    supabase.from("trip_member_schedules").upsert({
+      trip_id: tripId,
+      user_id: user.id,
+      start_date: start,
+      end_date: end,
+      arrive_at: arriveAt,
+      leave_at: leaveAt,
+      updated_at: now,
+    });
+  let { error } = await saveDates();
+  if (
+    error?.message.includes("trip_range_too_long") &&
+    (await movePlaceholderDates(supabase, tripId, user.id, { start, end }))
+  ) {
+    ({ error } = await saveDates());
+  }
   if (error) {
     return {
       error: error.message.includes("trip_range_too_long")
@@ -82,8 +90,73 @@ export async function saveMySchedule(
         : "儲存失敗，請再試一次。",
     };
   }
+  const note = await autoFit(supabase, tripId, { start, end });
   refresh(tripId);
-  return { ok: "已儲存你的日期與航班。" };
+  return { ok: `已儲存你的日期與航班。${note}` };
+}
+
+/** 整趟日期還只是暫定（沒有別人填、也沒排任何項目）→ 直接搬到我的日期，回傳有沒有搬 */
+async function movePlaceholderDates(
+  supabase: Awaited<ReturnType<typeof requireUser>>["supabase"],
+  tripId: string,
+  userId: string,
+  mine: { start: string; end: string },
+): Promise<boolean> {
+  if ((Date.parse(mine.end) - Date.parse(mine.start)) / 86_400_000 >= 90) return false;
+  const [others, items] = await Promise.all([
+    supabase.from("trip_member_schedules").select("user_id").eq("trip_id", tripId).neq("user_id", userId),
+    supabase.from("itinerary_items").select("id").eq("trip_id", tripId).not("date", "is", null).limit(1),
+  ]);
+  if (others.error || items.error || others.data.length > 0 || items.data.length > 0) return false;
+  const { error } = await supabase
+    .from("trips")
+    .update({ start_date: mine.start, end_date: mine.end })
+    .eq("id", tripId);
+  return !error;
+}
+
+/**
+ * 有人填了日期後，原本手動設的整趟日期如果只是暫定的，就改成剛好涵蓋大家：
+ * 所有人都填了，或原本的日期跟剛填的完全對不上。會害已排的項目掉出範圍時不自動縮，只提醒。
+ */
+async function autoFit(
+  supabase: Awaited<ReturnType<typeof requireUser>>["supabase"],
+  tripId: string,
+  mine: { start: string; end: string },
+): Promise<string> {
+  const { data: trip } = await supabase
+    .from("trips")
+    .select("group_id, start_date, end_date, plan_start, plan_end")
+    .eq("id", tripId)
+    .maybeSingle();
+  if (!trip || (!trip.plan_start && !trip.plan_end)) return "";
+
+  const [{ data: schedules }, { data: members }, { data: items }] = await Promise.all([
+    supabase.from("trip_member_schedules").select("user_id, start_date, end_date").eq("trip_id", tripId),
+    supabase.from("group_members").select("user_id").eq("group_id", trip.group_id),
+    supabase.from("itinerary_items").select("date").eq("trip_id", tripId).not("date", "is", null),
+  ]);
+  if (!schedules?.length || !members || !items) return "";
+
+  const from = schedules.map((s) => s.start_date as string).sort()[0];
+  const to = schedules.map((s) => s.end_date as string).sort()[schedules.length - 1];
+  if (trip.start_date === from && trip.end_date === to) return "";
+
+  const planStart = (trip.plan_start ?? trip.plan_end) as string;
+  const planEnd = (trip.plan_end ?? trip.plan_start) as string;
+  const everyone = members.every((m) => schedules.some((s) => s.user_id === m.user_id));
+  const unrelated = planEnd < mine.start || planStart > mine.end;
+  if (!everyone && !unrelated) return "";
+
+  const outside = items.filter((i) => i.date < from || i.date > to).length;
+  if (outside > 0) {
+    return `有 ${outside} 個項目排在 ${from} 到 ${to} 以外，所以整趟日期先沒有縮短。`;
+  }
+  const { error } = await supabase
+    .from("trips")
+    .update({ plan_start: null, plan_end: null })
+    .eq("id", tripId);
+  return error ? "" : `整趟日期改成 ${from} 到 ${to}。`;
 }
 
 /** 清掉自己的日期與航班（回到「未填」） */
