@@ -1,3 +1,4 @@
+import type { DayWindow } from "@/lib/trip-members";
 import type {
   FlightInfo,
   ItineraryCategory,
@@ -287,4 +288,6 @@ export type GenerateInput = {
   transports?: ResolvedTransport[];
   /** 轉機城市小旅行：可排的轉機城市，undefined/空 = 不排（維持「轉機停留」區塊） */
   layovers?: LayoverContext[];
+  /** 多人行程：每天整團能排的時間（最早到的人 → 最晚走的人）；null = 那天沒有人在，不排 */
+  dayWindows?: Map<string, DayWindow | null>;
 };

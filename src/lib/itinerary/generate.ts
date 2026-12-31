@@ -744,7 +744,7 @@ function fillGap(
 
 const NIGHT_START = 20 * 60; // 晚餐 18:30–20:00 之後
 const DAY_LAST_MIN = 23 * 60 + 59;
-const EARLY_FLIGHT_MIN = 11 * 60; // 隔天這之前起飛 → 前一晚不排夜生活
+export const EARLY_FLIGHT_MIN = 11 * 60; // 隔天這之前起飛 → 前一晚不排夜生活
 
 /**
  * 夜生活：晚餐後從 start 開始排。light = 1 間（先找酒吧，沒有就找深夜咖啡）；
@@ -1002,10 +1002,18 @@ export function generateItineraryPlan(input: GenerateInput): ItineraryPlan {
   const allDates = eachDate(startDate, endDate);
   if (allDates.length === 0) return { drafts: [], notes: [] };
   // 局部編排：只重排 scopeDates 這個子集；不影響 firstDate/lastDate（航班邏輯要看整趟行程的頭尾）
-  const dates = input.scopeDates
+  const scoped = input.scopeDates
     ? allDates.filter((d) => input.scopeDates!.has(d))
     : allDates;
-  if (dates.length === 0) return { drafts: [], notes: [] };
+  // 沒有人在的日子不排
+  const emptyDates = scoped.filter((d) => input.dayWindows?.get(d) === null);
+  const dates = scoped.filter((d) => !emptyDates.includes(d));
+  const emptyNotes: PlanNote[] = emptyDates.map((date) => ({
+    kind: "info",
+    date,
+    message: "這天沒有人在，先不排行程。",
+  }));
+  if (dates.length === 0) return { drafts: [], notes: emptyNotes };
 
   const winStart = toMin(options.dayStart);
   const winEnd = toMin(options.dayEnd);
@@ -1026,6 +1034,7 @@ export function generateItineraryPlan(input: GenerateInput): ItineraryPlan {
   );
   const { mealAssign, snackAssign, spotAssign, notes } =
     prePlacePocket(pocket, dates, themeTags, regionOf);
+  notes.push(...emptyNotes);
 
   // 已被 pre-pass 指派的口袋名單店不再進 Picker（避免同店被排兩次）
   // Picker 收全部候選；pre-pass 已指派的先標成已用，當天沒用到會 release 回來（見每天最後）
@@ -1181,8 +1190,10 @@ export function generateItineraryPlan(input: GenerateInput): ItineraryPlan {
       focus: focusForDate(options, date),
     };
 
-    let s = winStart;
-    let e = winEnd;
+    // 多人行程：第一個人到之前、最後一個人離開之後不排
+    const group = input.dayWindows?.get(date);
+    let s = Math.max(winStart, Math.min(1439, group?.start ?? 0));
+    let e = Math.min(winEnd, Math.max(0, group?.end ?? 1439));
 
     if (planFrom === "origin" && date === firstDate && outFirstDep) {
       const report = Math.max(0, outFirstDep.min - options.checkinBufferMin);
@@ -1329,7 +1340,7 @@ export function generateItineraryPlan(input: GenerateInput): ItineraryPlan {
       notes.push({
         kind: "info",
         date,
-        message: "這天轉乘銜接的時間太緊，沒有安排其他行程。",
+        message: "這天扣掉抵達、離開或轉乘的時間後太趕，沒有安排其他行程。",
       });
       s = e;
     }
@@ -1343,12 +1354,14 @@ export function generateItineraryPlan(input: GenerateInput): ItineraryPlan {
       : "off";
     const nextDate = allDates[allDates.indexOf(date) + 1];
     const earlyFlightNext =
-      inFirstDep != null &&
-      nextDate === inFirstDep.date &&
-      inFirstDep.min < EARLY_FLIGHT_MIN;
+      group?.earlyLeaveNext ||
+      (inFirstDep != null &&
+        nextDate === inFirstDep.date &&
+        inFirstDep.min < EARLY_FLIGHT_MIN);
     const doNight =
       nightMode !== "off" &&
       !departLegs &&
+      !group?.allLeave &&
       transportDepartures.length === 0 &&
       !earlyFlightNext &&
       e >= NIGHT_START;

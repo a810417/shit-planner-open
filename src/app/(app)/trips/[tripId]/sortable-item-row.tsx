@@ -105,7 +105,7 @@ export function SortableItemRow({
         ref={setNodeRef}
         style={style}
         className={cn(
-          "flex items-center gap-1.5 rounded-[14px] border border-line bg-card px-2.5 py-2 shadow-[var(--shadow-1)]",
+          "flex flex-wrap items-center gap-1.5 rounded-[14px] border border-line bg-card px-2.5 py-2 shadow-[var(--shadow-1)]",
           isDragging && "opacity-50 shadow-[var(--shadow-2)]",
         )}
       >
@@ -146,30 +146,32 @@ export function SortableItemRow({
           />
         )}
 
-        <span className="min-w-0 flex-1 truncate text-xs font-bold text-ink">
+        {/* 欄位很窄，名稱自己一行才看得到；按鈕靠右 */}
+        <span className="order-last basis-full text-xs font-bold break-words text-ink">
           {item.title}
         </span>
+        <span className="ml-auto flex items-center gap-0.5">
+          {!readOnly && canTune && (
+            <TuneActions
+              tripId={tripId}
+              item={item}
+              hasPlace={hasPlace}
+              pref={pref}
+              iconOnly
+            />
+          )}
 
-        {!readOnly && canTune && (
-          <TuneActions
-            tripId={tripId}
-            item={item}
-            hasPlace={hasPlace}
-            pref={pref}
-            iconOnly
-          />
-        )}
-
-        {!readOnly && (
-          <button
-            type="button"
-            onClick={onEdit}
-            className="shrink-0 rounded-full p-1 text-ink-faint transition hover:bg-surface-3 hover:text-brand"
-            aria-label="編輯"
-          >
-            <Pencil className="size-3.5" />
-          </button>
-        )}
+          {!readOnly && (
+            <button
+              type="button"
+              onClick={onEdit}
+              className="shrink-0 rounded-full p-1 text-ink-faint transition hover:bg-surface-3 hover:text-brand"
+              aria-label="編輯"
+            >
+              <Pencil className="size-3.5" />
+            </button>
+          )}
+        </span>
       </li>
     );
   }

@@ -16,7 +16,9 @@ import {
   normalizeFlightInfo,
   stayForDate,
 } from "@/lib/types";
+import { buildTripMembers, groupDayWindows, type DayWindow } from "@/lib/trip-members";
 import {
+  EARLY_FLIGHT_MIN,
   generateItineraryPlan,
   parseCost,
   splitDateTime,
@@ -109,22 +111,36 @@ export async function updateTripBasics(formData: FormData): Promise<void> {
   revalidatePath("/groups/[groupId]", "page");
 }
 
-/** 更新航班與住宿（前端把結構化資料序列化成 JSON 字串傳進來） */
-export async function updateTripLogistics(formData: FormData): Promise<void> {
+/** 更新共用的住宿。knownJson = 使用者打開頁面時看到的版本，用來發現別人剛改過 */
+export async function updateTripStays(
+  _prev: { error?: string; ok?: string },
+  formData: FormData,
+): Promise<{ error?: string; ok?: string }> {
   const { supabase } = await requireUser();
   const tripId = str(formData, "tripId");
-  if (!tripId) return;
+  if (!tripId) return {};
 
-  let flightInfoRaw: unknown = {};
   let accommodationInfo: Accommodation[] = [];
+  let known = "";
   try {
-    flightInfoRaw = JSON.parse(str(formData, "flightInfo") || "{}");
     accommodationInfo = normalizeAccommodations(
       JSON.parse(str(formData, "accommodationInfo") || "[]"),
     );
+    known = JSON.stringify(normalizeAccommodations(JSON.parse(str(formData, "known") || "[]")));
   } catch {
-    throw new Error("航班 / 住宿資料格式有誤。");
+    return { error: "住宿資料格式有誤，請重新整理再試。" };
   }
+
+  const isStale = async () => {
+    const { data } = await supabase
+      .from("trips")
+      .select("accommodation_info")
+      .eq("id", tripId)
+      .maybeSingle();
+    return JSON.stringify(normalizeAccommodations(data?.accommodation_info)) !== known;
+  };
+  const staleMsg = "有人剛剛改過住宿，為了不蓋掉對方的內容，請重新整理後再改一次。";
+  if (await isStale()) return { error: staleMsg };
 
   // mapUrl 只收 Google Maps 連結（前端會拿它當 <a href>）
   for (const a of accommodationInfo) {
@@ -147,16 +163,16 @@ export async function updateTripLogistics(formData: FormData): Promise<void> {
     }
   }
 
+  // 查地址可能花了幾秒，寫入前再確認一次
+  if (await isStale()) return { error: staleMsg };
   const { error } = await supabase
     .from("trips")
-    .update({
-      flight_info: normalizeFlightInfo(flightInfoRaw),
-      accommodation_info: accommodationInfo,
-    })
+    .update({ accommodation_info: accommodationInfo })
     .eq("id", tripId);
-  if (error) throw new Error(error.message);
+  if (error) return { error: "儲存失敗，請再試一次。" };
 
   revalidatePath(`/trips/${tripId}`);
+  return { ok: "已儲存住宿。" };
 }
 
 /**
@@ -174,64 +190,6 @@ export async function locateStay(
     result.mapUrl = undefined;
   }
   return { result };
-}
-
-/**
- * 依航班資訊回填行程的開始 / 結束日期。
- * planFrom = origin → 開始日 = 去程第一段起飛日；否則 = 去程最後一段抵達日。
- * 結束日 = 回程第一段離開當地的日期。
- */
-export async function applyFlightDates(
-  formData: FormData,
-): Promise<{ error?: string; ok?: boolean }> {
-  const { supabase } = await requireUser();
-  const tripId = str(formData, "tripId");
-  if (!tripId) return {};
-
-  // 優先用表單當下（可能未儲存）的航班資料；沒有才回頭讀 DB
-  let raw: unknown = null;
-  const rawStr = str(formData, "flightInfo");
-  if (rawStr) {
-    try {
-      raw = JSON.parse(rawStr);
-    } catch {
-      raw = null;
-    }
-  }
-  if (raw == null) {
-    const { data: trip, error: readErr } = await supabase
-      .from("trips")
-      .select("flight_info")
-      .eq("id", tripId)
-      .maybeSingle();
-    if (readErr) return { error: "讀取航班資料失敗，請再試一次。" };
-    if (!trip) return {};
-    raw = trip.flight_info;
-  }
-
-  const fi = normalizeFlightInfo(raw);
-  const outDep = splitDateTime(fi.outbound[0]?.departAt);
-  const outArr = splitDateTime(fi.outbound[fi.outbound.length - 1]?.arriveAt);
-  const inDep = splitDateTime(fi.inbound[0]?.departAt);
-
-  const startDate = fi.planFrom === "origin" ? outDep?.date : outArr?.date;
-  const endDate = inDep?.date;
-  if (!startDate && !endDate) {
-    return { error: "航班資訊還不足以推算日期，請先填好去程／回程的時間。" };
-  }
-
-  const patch: Record<string, string> = {};
-  if (startDate) patch.start_date = startDate;
-  if (endDate) patch.end_date = endDate;
-  if (patch.start_date && patch.end_date && patch.end_date < patch.start_date) {
-    return { error: "推算出的結束日早於開始日，請檢查航班日期。" };
-  }
-
-  const { error } = await supabase.from("trips").update(patch).eq("id", tripId);
-  if (error) return { error: "儲存失敗，請再試一次。" };
-
-  revalidatePath(`/trips/${tripId}`);
-  return { ok: true };
 }
 
 /** 刪除整個行程 */
@@ -721,6 +679,65 @@ function sanitizeGenerateOptions(o: GenerateOptions): GenerateOptions {
   };
 }
 
+/**
+ * 排程要看的時間：
+ *  - 一個人的行程：用自己的航班（含轉機城市小旅行）。行程可能分享給別人看，所以不帶航班號碼。
+ *  - 多人行程：看所有人的抵達 / 離開時間；航班是個人的，不寫進共用行程。
+ *  - 還沒有人填、但有舊的共用航班 → 先照舊航班排。
+ */
+async function loadGroupTiming(
+  supabase: Awaited<ReturnType<typeof requireUser>>["supabase"],
+  userId: string,
+  trip: { id: string; group_id: string; flight_info: unknown },
+  dates: string[],
+  opts: GenerateOptions,
+): Promise<{ flightInfo: FlightInfo; dayWindows?: Map<string, DayWindow | null> }> {
+  const none: FlightInfo = { outbound: [], inbound: [], planFrom: "destination" };
+  const [{ data: members }, { data: schedules }, { data: mine }] = await Promise.all([
+    supabase.from("group_members").select("user_id").eq("group_id", trip.group_id),
+    supabase
+      .from("trip_member_schedules")
+      .select("user_id, start_date, end_date, arrive_at, leave_at")
+      .eq("trip_id", trip.id),
+    supabase
+      .from("trip_member_flights")
+      .select("flight_info")
+      .eq("trip_id", trip.id)
+      .eq("user_id", userId)
+      .maybeSingle(),
+  ]);
+  const people = buildTripMembers(
+    (members ?? []).map((m) => ({ id: m.user_id as string, name: "" })),
+    schedules ?? [],
+    userId,
+  );
+  const withoutNumbers = (f: FlightInfo): FlightInfo => ({
+    ...f,
+    outbound: f.outbound.map((l) => ({ ...l, flightNo: undefined })),
+    inbound: f.inbound.map((l) => ({ ...l, flightNo: undefined })),
+  });
+  const nobodyFilled = people.every((p) => !p.schedule);
+  if (people.length <= 1 || nobodyFilled) {
+    const own = normalizeFlightInfo(mine?.flight_info ?? trip.flight_info);
+    if (own.outbound.length > 0 || own.inbound.length > 0) {
+      return { flightInfo: withoutNumbers(own) };
+    }
+  }
+  if (nobodyFilled) return { flightInfo: none };
+  return {
+    flightInfo: none,
+    dayWindows: groupDayWindows(
+      people.map((p) => p.schedule),
+      dates,
+      {
+        arrive: opts.airportBufferMin,
+        leave: opts.checkinBufferMin,
+        earlyBefore: EARLY_FLIGHT_MIN,
+      },
+    ),
+  };
+}
+
 export async function generateItinerary(
   tripId: string,
   rawOpts: GenerateOptions,
@@ -731,11 +748,15 @@ export async function generateItinerary(
   if (!(await trySlot(`gen:${user.id}`, 8000))) {
     return { error: "剛剛才排過，請等幾秒再試一次。" };
   }
+  // 同一趟行程同時只讓一個人排，避免兩個人一起按、排出兩份重複的行程
+  if (!(await trySlot(`gen-trip:${tripId}`, 15000))) {
+    return { error: "團員剛剛才排過這趟行程，請等十幾秒，重新整理看看結果。" };
+  }
   const opts = sanitizeGenerateOptions(rawOpts);
 
   const { data: trip, error: tripErr } = await supabase
     .from("trips")
-    .select("id, destination, start_date, end_date, flight_info, accommodation_info")
+    .select("id, group_id, destination, start_date, end_date, flight_info, accommodation_info")
     .eq("id", tripId)
     .maybeSingle();
   if (tripErr) return { error: tripErr.message };
@@ -936,7 +957,7 @@ export async function generateItinerary(
   }
   // 轉機城市小旅行：找出「同日、停留夠久、機場在對照表上」的轉機，預先抓那個城市的候選
   // （口袋名單 + 精選 / OSM），標上 regionId = layover:XXX，引擎只會把它們排進那段轉機時間。
-  const flightInfo = normalizeFlightInfo(trip.flight_info);
+  const { flightInfo, dayWindows } = await loadGroupTiming(supabase, user.id, trip, allTripDates, opts);
   const layovers: LayoverContext[] = [];
   const layoverSeeds: SpotSeed[] = [];
   if (opts.layoverTrips !== false) {
@@ -1042,6 +1063,7 @@ export async function generateItinerary(
     regions: regions.length > 0 ? regions : undefined,
     transports: transports.length > 0 ? transports : undefined,
     layovers: layovers.length > 0 ? layovers : undefined,
+    dayWindows,
   });
   notes.unshift(...anchorNotes);
 

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowRight, BedDouble, CalendarRange, Eye, LogIn, MapPin, Plane } from "lucide-react";
+import { BedDouble, CalendarRange, Eye, LogIn, MapPin, Plane } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import type { Accommodation, ItineraryCategory, ItineraryItem } from "@/lib/types";
 import { ThemeToggle } from "@/components/theme-toggle";
@@ -11,11 +11,10 @@ import { ItineraryBoard } from "@/app/(app)/trips/[tripId]/itinerary-board";
 
 /**
  * 分享出去的行程（純預覽模式）：不用登入就能看，只讀 get_shared_trip（migration 0014）回傳的欄位 ——
- * 航班只有機場與時間、住宿只有名稱與日期、沒有費用 / 成員 / 編排功能。
+ * 不含航班、住宿只有名稱與日期、沒有費用 / 成員 / 編排功能。
  * 群組成員點進來會看到「切換到編排模式」。
  */
 
-type SharedLeg = { from: string | null; to: string | null; departAt: string | null; arriveAt: string | null };
 type SharedStay = {
   name: string | null;
   checkIn: string | null;
@@ -38,7 +37,6 @@ type SharedTrip = {
   destination: string;
   start_date: string | null;
   end_date: string | null;
-  flight: { outbound: SharedLeg[]; inbound: SharedLeg[] };
   stays: SharedStay[];
   items: SharedItem[];
   viewer_is_member: boolean;
@@ -77,39 +75,6 @@ function buildDays(start: string | null, end: string | null): string[] {
     out.push(d.toISOString().slice(0, 10));
   }
   return out;
-}
-
-const fmt = (dt: string | null) => (dt ? dt.replace("T", " ").slice(5, 16).replace("-", "/") : "—");
-
-/** 一段方向的航班路線：TPE 10/03 00:55 → SIN 05:20（轉機）→ CNX 16:35 */
-function FlightRoute({ title, legs }: { title: string; legs: SharedLeg[] }) {
-  if (legs.length === 0) return null;
-  const stops: { code: string; time: string; note?: string }[] = [];
-  legs.forEach((l, i) => {
-    if (i === 0) stops.push({ code: l.from || "?", time: fmt(l.departAt) });
-    stops.push({
-      code: l.to || "?",
-      time: fmt(l.arriveAt),
-      note: i < legs.length - 1 ? `轉機，${fmt(legs[i + 1].departAt)} 再出發` : undefined,
-    });
-  });
-  return (
-    <div className="space-y-1.5">
-      <p className="text-xs font-bold text-ink-faint">{title}</p>
-      <ol className="flex flex-wrap items-center gap-x-2 gap-y-1.5">
-        {stops.map((s, i) => (
-          <li key={i} className="flex items-center gap-2">
-            {i > 0 && <ArrowRight className="size-3.5 shrink-0 text-ink-faint" />}
-            <span className="rounded-[12px] border border-line bg-surface px-2.5 py-1 text-sm">
-              <strong className="text-ink">{s.code}</strong>{" "}
-              <span className="text-ink-faint">{s.time}</span>
-              {s.note && <span className="block text-[11px] text-coral">{s.note}</span>}
-            </span>
-          </li>
-        ))}
-      </ol>
-    </div>
-  );
 }
 
 export default async function SharedTripPage({
@@ -192,7 +157,6 @@ export default async function SharedTripPage({
     lng: s.lng ?? undefined,
   }));
   const punchlines = await getPunchlinesForDestination(trip.destination);
-  const hasFlight = trip.flight.outbound.length > 0 || trip.flight.inbound.length > 0;
 
   return (
     <div className="min-h-dvh">
@@ -227,17 +191,8 @@ export default async function SharedTripPage({
 
         <DestinationHero destination={trip.destination} punchlines={punchlines} />
 
-        {(hasFlight || stays.length > 0) && (
+        {stays.length > 0 && (
           <section className="tide-card space-y-4 p-4 sm:p-5">
-            {hasFlight && (
-              <div className="space-y-3">
-                <h2 className="flex items-center gap-1.5 font-bold text-ink">
-                  <Plane className="size-4" /> 航班
-                </h2>
-                <FlightRoute title="去程" legs={trip.flight.outbound} />
-                <FlightRoute title="回程" legs={trip.flight.inbound} />
-              </div>
-            )}
             {stays.length > 0 && (
               <div className="space-y-2">
                 <h2 className="flex items-center gap-1.5 font-bold text-ink">

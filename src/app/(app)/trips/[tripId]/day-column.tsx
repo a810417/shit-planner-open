@@ -6,11 +6,14 @@ import {
   verticalListSortingStrategy,
 } from "@dnd-kit/sortable";
 import { Plus } from "lucide-react";
-import type { ItineraryItem } from "@/lib/types";
+import type { FlightInfo, ItineraryItem } from "@/lib/types";
 import { reflowDay } from "@/lib/itinerary/reflow";
 import { cn } from "@/lib/utils";
 import { ItemForm } from "./item-form";
 import { SortableItemRow, type DayOption } from "./sortable-item-row";
+import { isPresent, type TripMember } from "@/lib/trip-members";
+import { DayMembers, memberStripes } from "./member-overview";
+import { MyDayFlights } from "./my-day-flights";
 import { TravelLeg, useDayLegs } from "./travel-legs";
 
 export const NONE_KEY = "__none__";
@@ -76,6 +79,8 @@ export function DayColumn({
   currency = "TWD",
   compact = false,
   readOnly = false,
+  members,
+  myFlight,
 }: {
   dayKey: string;
   heading: string;
@@ -95,6 +100,9 @@ export function DayColumn({
   compact?: boolean;
   /** 純預覽模式：不能拖曳、不能加項目 */
   readOnly?: boolean;
+  /** 多人行程：外框用在場的人的顏色分段 */
+  members?: TripMember[];
+  myFlight?: FlightInfo;
 }) {
   // 時間撞到固定行程（航班 / 交通）的項目，列上標警告
   const conflicts = new Set(reflowDay(items).conflicts);
@@ -126,7 +134,12 @@ export function DayColumn({
 
   const timeGroups = compact ? groupByTimeBucket(items) : null;
 
-  return (
+  const isDay = dayKey !== NONE_KEY;
+  const stripes = isDay
+    ? memberStripes((members ?? []).filter((m) => isPresent(m, dayKey)))
+    : undefined;
+
+  const content = (
     <section className="space-y-2">
       <h3 className="flex items-baseline gap-2 text-base font-bold text-ink">
         <span>{heading}</span>
@@ -137,6 +150,8 @@ export function DayColumn({
           {items.length} 項
         </span>
       </h3>
+      {isDay && members && <DayMembers date={dayKey} members={members} />}
+      {isDay && myFlight && <MyDayFlights date={dayKey} flightInfo={myFlight} />}
 
       <SortableContext
         items={items.map((i) => i.id)}
@@ -210,5 +225,14 @@ export function DayColumn({
         </button>
       )}
     </section>
+  );
+
+  if (!members || !isDay) return content;
+  return (
+    <div className="rounded-[20px] p-1" style={{ background: stripes ?? "var(--line)" }}>
+      <div className={cn("h-full rounded-[17px]", compact ? "p-1.5" : "p-2.5")} style={{ background: "var(--surface-2)" }}>
+        {content}
+      </div>
+    </div>
   );
 }

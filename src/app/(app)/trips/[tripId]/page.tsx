@@ -16,7 +16,11 @@ import { GeneratePanel } from "./generate-panel";
 import { ClearRangePanel } from "./clear-range-panel";
 import { RegionTransportPanel } from "./region-transport-panel";
 import { ChainPanel } from "./chain-panel";
-import { TripLogisticsForm } from "./trip-logistics-form";
+import { MyTravelForm, StaysForm } from "./trip-logistics-form";
+import { ClaimFlightButton } from "./claim-flight-button";
+import { MemberOverview } from "./member-overview";
+import { RefreshOnFocus } from "@/components/refresh-on-focus";
+import { buildTripMembers } from "@/lib/trip-members";
 import { FlightProgress } from "./flight-progress";
 import { DestinationHero } from "./destination-hero";
 import { getPunchlinesForDestination } from "@/lib/spots/punchlines";
@@ -126,6 +130,8 @@ export default async function TripDetailPage({ params }: RouteParams) {
     { data: memberData },
     { data: expenseData },
     { data: prefData },
+    { data: scheduleData },
+    { data: myFlight },
   ] = await Promise.all([
     supabase
       .from("itinerary_items")
@@ -151,6 +157,16 @@ export default async function TripDetailPage({ params }: RouteParams) {
       .select("place_id, action")
       .eq("trip_id", tripId)
       .returns<{ place_id: string; action: "pin" | "exclude" | "bump" }[]>(),
+    supabase
+      .from("trip_member_schedules")
+      .select("user_id, start_date, end_date, arrive_at, leave_at")
+      .eq("trip_id", tripId),
+    supabase
+      .from("trip_member_flights")
+      .select("flight_info")
+      .eq("trip_id", tripId)
+      .eq("user_id", user.id)
+      .maybeSingle(),
   ]);
 
   const placePrefs: Record<string, "pin" | "exclude" | "bump"> =
@@ -167,9 +183,17 @@ export default async function TripDetailPage({ params }: RouteParams) {
     ? trip.accommodation_info
     : [];
   const tripDays = buildTripDays(trip.start_date, trip.end_date);
+  const tripMembers = buildTripMembers(members, scheduleData ?? [], user.id);
+  const mySchedule = tripMembers.find((m) => m.isMe)?.schedule ?? null;
+  const flightInfo = normalizeFlightInfo(myFlight?.flight_info);
+  // 舊行程共用的航班：還沒有人認領、自己也還沒填過才顯示
+  const oldFlight = normalizeFlightInfo(trip.flight_info);
+  const oldLegs = [...oldFlight.outbound, ...oldFlight.inbound];
+  const claimable = !myFlight && oldLegs.length > 0;
 
   return (
     <div className="space-y-9">
+      <RefreshOnFocus />
       <div>
         <Link
           href={`/groups/${trip.group_id}?view=list`}
@@ -249,6 +273,11 @@ export default async function TripDetailPage({ params }: RouteParams) {
                 <DateOrderGuard />
             </label>
           </div>
+          {tripMembers.some((m) => m.schedule) && (
+            <p className="text-[11px] font-medium text-ink-faint">
+              團員填的日期會自動包含在內，不會被這裡縮掉
+            </p>
+          )}
           <label className="block text-xs font-bold text-ink-faint">
             幣別（行程內金額的計價單位）
             <select
@@ -289,15 +318,48 @@ export default async function TripDetailPage({ params }: RouteParams) {
         <SharePanel tripId={trip.id} initialToken={shareToken} />
       </Collapsible>
 
-      {/* 航班與住宿（航班進度示意併在表單下方，設好去/回程時間才顯示） */}
-      <Collapsible title="航班與住宿">
-        <TripLogisticsForm
+      {/* 誰哪天到哪天 */}
+      {members.length > 1 && (
+        <section className="space-y-3">
+          <h2 className="text-xl font-bold text-ink">誰哪天在 · WHO</h2>
+          <div className="tide-card p-4">
+            <MemberOverview tripId={trip.id} members={tripMembers} tripDays={tripDays} />
+          </div>
+        </section>
+      )}
+
+      {/* 每個人填自己的 */}
+      <Collapsible
+        title="我的日期與航班"
+        subtitle={
+          mySchedule ? formatDateRange(mySchedule.start, mySchedule.end) : "還沒填"
+        }
+      >
+        {claimable && (
+          <ClaimFlightButton
+            tripId={trip.id}
+            summary={[
+              oldLegs[0].departAt?.slice(5, 10).replace("-", "/"),
+              `${oldLegs[0].departAirport ?? "?"} → ${oldLegs[0].arriveAirport ?? "?"}`,
+            ]
+              .filter(Boolean)
+              .join(" ")}
+          />
+        )}
+        <MyTravelForm
+          key={myFlight ? "mine" : "empty"}
           tripId={trip.id}
-          flightInfo={normalizeFlightInfo(trip.flight_info)}
-          accommodationInfo={accommodations}
+          flightInfo={flightInfo}
+          schedule={mySchedule}
+          tripStart={trip.start_date}
+          tripEnd={trip.end_date}
           destination={trip.destination}
         />
-        <FlightProgress flightInfo={normalizeFlightInfo(trip.flight_info)} />
+        <FlightProgress flightInfo={flightInfo} />
+      </Collapsible>
+
+      <Collapsible title="住宿">
+        <StaysForm tripId={trip.id} accommodationInfo={accommodations} />
       </Collapsible>
 
       {/* 逐日行程 */}
@@ -324,6 +386,8 @@ export default async function TripDetailPage({ params }: RouteParams) {
           tripDays={tripDays}
           placePrefs={placePrefs}
           currency={trip.currency ?? "TWD"}
+          members={members.length > 1 ? tripMembers : undefined}
+          myFlight={flightInfo}
         />
       </section>
 

@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: "隱私權政策" };
 
 export default function PrivacyPage() {
   return (
-    <LegalPage title="隱私權政策">
+    <LegalPage title="隱私權政策" updatedAt="2026-12-31">
       <p>
         {SITE_NAME}（以下稱「本服務」）重視你的隱私。這份政策說明我們蒐集哪些資料、怎麼使用、會交給哪些第三方服務處理，以及你可以怎麼管理自己的資料。
       </p>
@@ -17,7 +17,7 @@ export default function PrivacyPage() {
             <strong>帳號資料</strong>：你用 Google 或 Email 登入時，我們會取得並保存你的 Email、名稱與大頭貼網址，用來建立帳號、辨識你的身分，以及讓同群組的成員知道是誰。
           </li>
           <li>
-            <strong>你建立的內容</strong>：群組、行程、行程項目、航班與住宿資訊、費用分帳、口袋名單（含備註、評分、清單）等。
+            <strong>你建立的內容</strong>：群組、行程、行程項目、航班與住宿資訊、費用分帳、口袋名單（含備註、評分、清單）等。同群組的人看得到你在行程裡填的日期與抵達、離開時間；你的航班內容只有你自己看得到。
           </li>
           <li>
             <strong>技術資料</strong>：維持登入狀態所需的 Cookie；主題（深色 / 淺色）等偏好會存在你自己的瀏覽器。

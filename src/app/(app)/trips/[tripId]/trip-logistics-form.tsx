@@ -1,9 +1,8 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useActionState, useMemo, useRef, useState, useTransition } from "react";
 import { useFormStatus } from "react-dom";
 import {
-  CalendarClock,
   ChevronDown,
   ExternalLink,
   Loader2,
@@ -19,8 +18,10 @@ import type {
   FlightPlanFrom,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
-import { applyFlightDates, locateStay, updateTripLogistics } from "./actions";
+import { scheduleFromFlight, type MemberSchedule } from "@/lib/trip-members";
+import { locateStay, updateTripStays } from "./actions";
 import { FlightLookup } from "./flight-lookup";
+import { clearMySchedule, saveMySchedule } from "./schedule-actions";
 
 const fieldClass = "tide-field !rounded-[14px] !py-2 !text-sm";
 
@@ -67,12 +68,12 @@ function alignLegDates(legs: FlightLeg[], minDate: string): FlightLeg[] {
   return changed ? next : legs;
 }
 
-function SaveButton() {
+function SaveButton({ label }: { label: string }) {
   const { pending } = useFormStatus();
   return (
     <button type="submit" disabled={pending} className="tide-btn">
       {pending && <Loader2 className="size-4 animate-spin" />}
-      儲存航班 / 住宿
+      {label}
     </button>
   );
 }
@@ -440,15 +441,33 @@ function StayLocationField({
   );
 }
 
-export function TripLogisticsForm({
+function FormMessage({ state }: { state: { error?: string; ok?: string } }) {
+  if (!state.error && !state.ok) return null;
+  return (
+    <p
+      role={state.error ? "alert" : "status"}
+      className="text-xs font-bold"
+      style={{ color: state.error ? "var(--danger)" : "var(--brand-strong)" }}
+    >
+      {state.error ?? state.ok}
+    </p>
+  );
+}
+
+/** 我的日期與航班：每個人填自己的，航班只有自己看得到 */
+export function MyTravelForm({
   tripId,
   flightInfo,
-  accommodationInfo,
+  schedule,
+  tripStart,
+  tripEnd,
   destination,
 }: {
   tripId: string;
   flightInfo: FlightInfo;
-  accommodationInfo: Accommodation[];
+  schedule: MemberSchedule | null;
+  tripStart: string | null;
+  tripEnd: string | null;
   destination: string;
 }) {
   const [outbound, setOutbound] = useState<FlightLeg[]>(
@@ -458,15 +477,18 @@ export function TripLogisticsForm({
     flightInfo.inbound.length ? flightInfo.inbound : [{}],
   );
   const [planFrom, setPlanFrom] = useState<FlightPlanFrom>(flightInfo.planFrom);
-  const formRef = useRef<HTMLFormElement>(null);
-  const [applying, setApplying] = useState(false);
-  const [applyMsg, setApplyMsg] = useState<string | null>(null);
-  const [stays, setStays] = useState<Accommodation[]>(
-    Array.isArray(accommodationInfo) ? accommodationInfo : [],
-  );
-
-  const updateStay = (i: number, patch: Partial<Accommodation>) =>
-    setStays((s) => s.map((v, idx) => (idx === i ? { ...v, ...patch } : v)));
+  // null = 沒有手動改過：跟著航班走，沒有航班就用已儲存的 / 整趟的日期
+  const [startEdit, setStart] = useState<string | null>(() => {
+    const auto = scheduleFromFlight(flightInfo).start;
+    return schedule && auto && schedule.start !== auto ? schedule.start : null;
+  });
+  const [endEdit, setEnd] = useState<string | null>(() => {
+    const auto = scheduleFromFlight(flightInfo).end;
+    return schedule && auto && schedule.end !== auto ? schedule.end : null;
+  });
+  const [state, action] = useActionState(saveMySchedule, {});
+  const [clearing, startClear] = useTransition();
+  const [clearMsg, setClearMsg] = useState<string | null>(null);
 
   // 去程出發日：去程各段裡最早的起飛日期，當作轉機段與整段回程的日期下限
   const earliestDepartDate = (legs: FlightLeg[]) =>
@@ -518,16 +540,9 @@ export function TripLogisticsForm({
     inbound: cleanLegs(inbound),
     planFrom,
   };
-  const flightJson = JSON.stringify(flightPayload);
-
-  const staysPayload = stays
-    .map((s) => ({
-      ...s,
-      lat: s.lat != null && !Number.isNaN(s.lat) ? s.lat : undefined,
-      lng: s.lng != null && !Number.isNaN(s.lng) ? s.lng : undefined,
-    }))
-    .filter((s) => (s.name ?? "").trim() !== "");
-
+  const derived = scheduleFromFlight(flightPayload);
+  const start = startEdit ?? derived.start ?? schedule?.start ?? tripStart ?? "";
+  const end = endEdit ?? derived.end ?? schedule?.end ?? tripEnd ?? "";
   const hasAnyFlight =
     outbound.some((l) => l.departAt) || inbound.some((l) => l.departAt);
   const googleFlightsHref = `https://www.google.com/travel/flights?q=${encodeURIComponent(
@@ -535,14 +550,51 @@ export function TripLogisticsForm({
   )}`;
 
   return (
-    <form ref={formRef} action={updateTripLogistics} className="space-y-4">
+    <form action={action} className="space-y-4">
       <input type="hidden" name="tripId" value={tripId} />
-      <input type="hidden" name="flightInfo" value={flightJson} />
-      <input
-        type="hidden"
-        name="accommodationInfo"
-        value={JSON.stringify(staysPayload)}
-      />
+      <input type="hidden" name="flightInfo" value={JSON.stringify(flightPayload)} />
+
+      <div className="grid grid-cols-2 gap-2.5">
+        <label className="text-xs font-bold text-ink-faint">
+          我哪天到
+          <input
+            type="date"
+            name="startDate"
+            required
+            value={start}
+            onChange={(e) => setStart(e.target.value)}
+            className={fieldClass}
+          />
+        </label>
+        <label className="text-xs font-bold text-ink-faint">
+          我哪天離開
+          <input
+            type="date"
+            name="endDate"
+            required
+            min={start || undefined}
+            value={end}
+            onChange={(e) => setEnd(e.target.value)}
+            className={fieldClass}
+          />
+        </label>
+        <TimeField
+          label="幾點到"
+          name="arriveTime"
+          fromFlight={derived.arriveAt}
+          saved={schedule?.arriveAt ?? null}
+        />
+        <TimeField
+          label="幾點離開"
+          name="leaveTime"
+          fromFlight={derived.leaveAt}
+          saved={schedule?.leaveAt ?? null}
+        />
+      </div>
+      <p className="text-[11px] font-medium text-ink-faint">
+        <span className="block">日期和時間團員看得到，方便約會合</span>
+        <span className="block">下面的航班只有你自己看得到</span>
+      </p>
 
       {hasAnyFlight ? (
         <a
@@ -589,22 +641,23 @@ export function TripLogisticsForm({
         </p>
       )}
 
-      {/* 規劃起點 + 依航班帶入日期 */}
+      {/* 出發日算哪一天 */}
       <div className="flex flex-wrap items-center gap-3 rounded-[16px] border border-line p-3">
-        <span className="text-xs font-bold text-ink-soft">行程規劃起點</span>
+        <span className="text-xs font-bold text-ink-soft">我的行程從哪裡開始算</span>
         <div
           className="inline-flex rounded-[999px] border border-line p-0.5 text-xs font-bold"
           style={{ background: "var(--surface-3)" }}
         >
           {(
             [
-              ["destination", "從抵達當地開始"],
-              ["origin", "從出發地集合開始"],
+              ["destination", "抵達當地"],
+              ["origin", "從家裡出發"],
             ] as const
           ).map(([v, t]) => (
             <button
               key={v}
               type="button"
+              aria-pressed={planFrom === v}
               onClick={() => setPlanFrom(v)}
               className={cn(
                 "rounded-[999px] px-3 py-1.5 transition",
@@ -616,29 +669,99 @@ export function TripLogisticsForm({
             </button>
           ))}
         </div>
-        <button
-          type="button"
-          disabled={applying}
-          onClick={async () => {
-            if (!window.confirm("會依航班資訊改寫行程的開始 / 結束日期。確定？")) return;
-            if (!formRef.current) return;
-            setApplyMsg(null);
-            setApplying(true);
-            const res = await applyFlightDates(new FormData(formRef.current));
-            setApplying(false);
-            setApplyMsg(res.error ?? (res.ok ? "已依航班更新行程日期。" : null));
-          }}
-          className="tide-btn-ghost ml-auto"
-        >
-          <CalendarClock className="size-4" />
-          依航班帶入行程日期
-        </button>
       </div>
-      {applyMsg && (
-        <p className="text-xs font-bold text-ink-soft" role="status">
-          {applyMsg}
-        </p>
+
+      <div className="flex flex-wrap items-center gap-3">
+        <SaveButton label="儲存我的日期與航班" />
+        {schedule && (
+          <button
+            type="button"
+            disabled={clearing}
+            onClick={() => {
+              if (!window.confirm("清除你在這趟行程的日期與航班？其他人的不受影響。")) return;
+              startClear(async () => {
+                const res = await clearMySchedule(tripId);
+                setClearMsg(res.error ?? null);
+                if (res.error) return;
+                setOutbound([{}]);
+                setInbound([{}]);
+                setStart(null);
+                setEnd(null);
+              });
+            }}
+            className="text-xs font-bold text-ink-faint hover:underline disabled:opacity-60"
+          >
+            {clearing ? "清除中…" : "清除我的資料"}
+          </button>
+        )}
+      </div>
+      <FormMessage state={clearMsg ? { error: clearMsg } : state} />
+    </form>
+  );
+}
+
+/** 有航班就顯示航班推出來的時間，沒有才讓使用者自己填 */
+function TimeField({
+  label,
+  name,
+  fromFlight,
+  saved,
+}: {
+  label: string;
+  name: string;
+  fromFlight: string | null;
+  saved: string | null;
+}) {
+  return (
+    <label className="text-xs font-bold text-ink-faint">
+      {label}（{fromFlight ? "依航班" : "選填"}）
+      {fromFlight ? (
+        <input type="time" value={timePart(fromFlight)} readOnly className={cn(fieldClass, "opacity-70")} />
+      ) : (
+        <input type="time" name={name} defaultValue={timePart(saved ?? "")} className={fieldClass} />
       )}
+    </label>
+  );
+}
+
+/** 住宿：大家共用 */
+export function StaysForm({
+  tripId,
+  accommodationInfo,
+}: {
+  tripId: string;
+  accommodationInfo: Accommodation[];
+}) {
+  const [stays, setStays] = useState<Accommodation[]>(accommodationInfo);
+  const [state, action] = useActionState(updateTripStays, {});
+  // base = 目前編輯內容是從哪個版本改的。畫面更新帶來新版本時：
+  // 沒有未儲存的修改（或剛存好）就換成新的；有的話保留原本的 base，儲存時伺服器會發現有人改過
+  const [base, setBase] = useState(accommodationInfo);
+  const [seen, setSeen] = useState({ prop: accommodationInfo, state });
+  if (seen.prop !== accommodationInfo || seen.state !== state) {
+    const justSaved = seen.state !== state && Boolean(state.ok);
+    setSeen({ prop: accommodationInfo, state });
+    if (justSaved || JSON.stringify(stays) === JSON.stringify(base)) {
+      setBase(accommodationInfo);
+      setStays(accommodationInfo);
+    }
+  }
+  const updateStay = (i: number, patch: Partial<Accommodation>) =>
+    setStays((s) => s.map((v, idx) => (idx === i ? { ...v, ...patch } : v)));
+
+  const staysPayload = stays
+    .map((s) => ({
+      ...s,
+      lat: s.lat != null && !Number.isNaN(s.lat) ? s.lat : undefined,
+      lng: s.lng != null && !Number.isNaN(s.lng) ? s.lng : undefined,
+    }))
+    .filter((s) => (s.name ?? "").trim() !== "");
+
+  return (
+    <form action={action} className="space-y-4">
+      <input type="hidden" name="tripId" value={tripId} />
+      <input type="hidden" name="known" value={JSON.stringify(base)} />
+      <input type="hidden" name="accommodationInfo" value={JSON.stringify(staysPayload)} />
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
@@ -703,7 +826,8 @@ export function TripLogisticsForm({
         ))}
       </div>
 
-      <SaveButton />
+      <SaveButton label="儲存住宿" />
+      <FormMessage state={state} />
     </form>
   );
 }

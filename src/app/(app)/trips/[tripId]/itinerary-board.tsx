@@ -24,12 +24,14 @@ import {
   sortableKeyboardCoordinates,
 } from "@dnd-kit/sortable";
 import { ChevronLeft, ChevronRight } from "lucide-react";
-import type { ItineraryItem } from "@/lib/types";
+import type { FlightInfo, ItineraryItem } from "@/lib/types";
+import { isPresent, type TripMember } from "@/lib/trip-members";
 import { cn } from "@/lib/utils";
 import { ViewModeToggle, type ViewMode } from "@/components/view-mode-toggle";
 import { applyItineraryOrder } from "./actions";
 import { reflowDay } from "@/lib/itinerary/reflow";
 import { DayColumn, NONE_KEY } from "./day-column";
+import { memberStripes } from "./member-overview";
 import type { DayOption } from "./sortable-item-row";
 
 const VIEW_KEY = "shit:itinViewMode";
@@ -128,6 +130,8 @@ export function ItineraryBoard({
   placePrefs = {},
   currency = "TWD",
   readOnly = false,
+  members,
+  myFlight,
 }: {
   tripId: string;
   items: ItineraryItem[];
@@ -136,6 +140,10 @@ export function ItineraryBoard({
   currency?: string;
   /** 純預覽模式（分享頁）：一樣可以切換單日 / 多日，但不能拖曳、編輯、新增 */
   readOnly?: boolean;
+  /** 多人行程才給：每天的外框顯示誰在場 */
+  members?: TripMember[];
+  /** 我自己的航班，只顯示在自己的畫面 */
+  myFlight?: FlightInfo;
 }) {
   const dayKeys = useMemo(() => {
     const keys = new Set<string>(tripDays);
@@ -191,6 +199,18 @@ export function ItineraryBoard({
   }
 
   const [viewMode, setViewMode] = useViewMode();
+  // 只看我的天數：只影響顯示哪幾天，資料與排序照舊
+  const [onlyMine, setOnlyMine] = useState(false);
+  const me = members?.find((m) => m.isMe && m.schedule);
+  const filterMine = onlyMine && me != null;
+  const shownDays = useMemo(
+    () => (filterMine ? realDays.filter((d) => isPresent(me, d)) : realDays),
+    [filterMine, me, realDays],
+  );
+  const shownKeys = useMemo(
+    () => (readOnly ? shownDays : [...shownDays, NONE_KEY]),
+    [shownDays, readOnly],
+  );
   const [editingId, setEditingId] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState<Record<string, boolean>>({});
   const [error, setError] = useState<string | null>(null);
@@ -200,19 +220,19 @@ export function ItineraryBoard({
   const [activeDayKey, setActiveDayKey] = useState<string>(
     () => realDays[pickTodayIndex(realDays)] ?? NONE_KEY,
   );
-  const fallbackDayKey = realDays[pickTodayIndex(realDays)] ?? NONE_KEY;
+  const fallbackDayKey = shownDays[pickTodayIndex(shownDays)] ?? NONE_KEY;
   // 只在「真的換得到別天」時才改，避免唯讀模式沒有任何日期時一直重設（無限重繪）
-  if (!dayKeys.includes(activeDayKey) && activeDayKey !== fallbackDayKey) {
+  if (!shownKeys.includes(activeDayKey) && activeDayKey !== fallbackDayKey) {
     setActiveDayKey(fallbackDayKey);
   }
 
   // 多日（週）檢視：一次最多 7 天的視窗，預設從「今天」起算
-  const maxWeekStart = Math.max(0, realDays.length - WEEK);
+  const maxWeekStart = Math.max(0, shownDays.length - WEEK);
   const [weekStart, setWeekStart] = useState<number>(() =>
     Math.min(maxWeekStart, pickTodayIndex(realDays)),
   );
   if (weekStart > maxWeekStart) setWeekStart(maxWeekStart);
-  const weekDays = realDays.slice(weekStart, weekStart + WEEK);
+  const weekDays = shownDays.slice(weekStart, weekStart + WEEK);
 
   const editSensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 5 } }),
@@ -375,11 +395,13 @@ export function ItineraryBoard({
         currency={currency}
         compact={compact}
         readOnly={readOnly}
+        members={members}
+        myFlight={myFlight}
       />
     );
   };
 
-  const activeIndex = dayKeys.indexOf(activeDayKey);
+  const activeIndex = shownKeys.indexOf(activeDayKey);
 
   if (readOnly && realDays.length === 0) {
     return <p className="text-sm text-ink-faint">這趟行程還沒有設定日期。</p>;
@@ -388,17 +410,34 @@ export function ItineraryBoard({
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <ViewModeToggle value={viewMode} onChange={setViewMode} />
-        {viewMode === "multi" && realDays.length > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <ViewModeToggle value={viewMode} onChange={setViewMode} />
+          {me && (
+            <button
+              type="button"
+              aria-pressed={onlyMine}
+              onClick={() => setOnlyMine((v) => !v)}
+              className="rounded-[999px] border px-3 py-1.5 text-xs font-bold transition"
+              style={
+                onlyMine
+                  ? { background: me.color, borderColor: me.color, color: "#fff" }
+                  : { borderColor: "var(--line)", color: "var(--ink-soft)" }
+              }
+            >
+              只看我的天數
+            </button>
+          )}
+        </div>
+        {viewMode === "multi" && shownDays.length > 0 && (
           <span className="text-xs font-medium text-ink-faint">
-            {realDays.length <= WEEK
-              ? `共 ${realDays.length} 天`
-              : `第 ${weekStart + 1}–${weekStart + weekDays.length} 天 / 共 ${realDays.length} 天`}
+            {shownDays.length <= WEEK
+              ? `共 ${shownDays.length} 天`
+              : `第 ${weekStart + 1}–${weekStart + weekDays.length} 天 / 共 ${shownDays.length} 天`}
           </span>
         )}
       </div>
 
-      {viewMode === "multi" && realDays.length > WEEK && (
+      {viewMode === "multi" && shownDays.length > WEEK && (
         <div className="flex items-center justify-center gap-3">
           <button
             type="button"
@@ -429,7 +468,7 @@ export function ItineraryBoard({
           <button
             type="button"
             onClick={() =>
-              setActiveDayKey(dayKeys[Math.max(0, activeIndex - 1)])
+              setActiveDayKey(shownKeys[Math.max(0, activeIndex - 1)])
             }
             disabled={activeIndex <= 0}
             className="rounded-full p-1.5 text-ink-faint transition hover:bg-surface-3 disabled:opacity-30"
@@ -438,10 +477,11 @@ export function ItineraryBoard({
             <ChevronLeft className="size-4" />
           </button>
           <div className="flex flex-1 gap-1.5 overflow-x-auto py-1">
-            {dayKeys.map((k) => {
+            {shownKeys.map((k) => {
               const m = dayMeta.get(k)!;
               const count = (byDay.get(k) ?? []).length;
               const active = k === activeDayKey;
+              const stripes = memberStripes((members ?? []).filter((p) => isPresent(p, k)));
               return (
                 <button
                   key={k}
@@ -460,6 +500,13 @@ export function ItineraryBoard({
                       {count}
                     </span>
                   )}
+                  {stripes && (
+                    <span
+                      aria-hidden
+                      className="mt-1 block h-1 rounded-[999px]"
+                      style={{ background: stripes }}
+                    />
+                  )}
                 </button>
               );
             })}
@@ -468,10 +515,10 @@ export function ItineraryBoard({
             type="button"
             onClick={() =>
               setActiveDayKey(
-                dayKeys[Math.min(dayKeys.length - 1, activeIndex + 1)],
+                shownKeys[Math.min(shownKeys.length - 1, activeIndex + 1)],
               )
             }
-            disabled={activeIndex >= dayKeys.length - 1}
+            disabled={activeIndex >= shownKeys.length - 1}
             className="rounded-full p-1.5 text-ink-faint transition hover:bg-surface-3 disabled:opacity-30"
             aria-label="後一天"
           >
@@ -490,6 +537,7 @@ export function ItineraryBoard({
       )}
 
       <DndContext
+        id="itinerary-board"
         sensors={sensors}
         collisionDetection={closestCorners}
         onDragOver={handleDragOver}
