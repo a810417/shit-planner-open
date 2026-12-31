@@ -1,0 +1,20 @@
+[
+  { "title": "淺草寺・雷門", "category": "spot", "lat": 35.7148, "lng": 139.7967, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=sensoji", "cost": "0", "durationMinutes": 90, "popularity": 100 },
+  { "title": "teamLab Planets TOKYO", "category": "spot", "lat": 35.6487, "lng": 139.7905, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=teamlabplanets", "cost": "3800", "durationMinutes": 120, "popularity": 96 },
+  { "title": "澀谷 SKY 展望台", "category": "spot", "lat": 35.6580, "lng": 139.7016, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=shibuyasky", "cost": "2500", "durationMinutes": 90, "popularity": 94 },
+  { "title": "明治神宮", "category": "spot", "lat": 35.6764, "lng": 139.6993, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=meijijingu", "cost": "0", "durationMinutes": 90, "popularity": 88 },
+  { "title": "東京晴空塔 SKYTREE", "category": "spot", "lat": 35.7101, "lng": 139.8107, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=tokyoskytree", "cost": "2100-3100", "durationMinutes": 100, "popularity": 86 },
+  { "title": "原宿竹下通", "category": "spot", "lat": 35.6716, "lng": 139.7031, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=takeshitastreet", "cost": "0", "durationMinutes": 75, "popularity": 82 },
+  { "title": "新宿御苑", "category": "spot", "lat": 35.6852, "lng": 139.7100, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=shinjukugyoen", "cost": "500", "durationMinutes": 90, "popularity": 78 },
+  { "title": "豐洲 千客萬來", "category": "spot", "lat": 35.6437, "lng": 139.7860, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=toyosu%20senkyakubanrai", "cost": "1000-2500", "durationMinutes": 90, "popularity": 74 },
+  { "title": "上野恩賜公園", "category": "spot", "lat": 35.7156, "lng": 139.7745, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=uenopark", "cost": "0", "durationMinutes": 90, "popularity": 70 },
+  { "title": "台場・獨角獸鋼彈立像", "category": "spot", "lat": 35.6256, "lng": 139.7756, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=odaiba%20gundam", "cost": "0", "durationMinutes": 80, "popularity": 66 },
+  { "title": "東京鐵塔", "category": "spot", "lat": 35.6586, "lng": 139.7454, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=tokyotower", "cost": "1200-3000", "durationMinutes": 80, "popularity": 62 },
+  { "title": "吉祥寺・井之頭恩賜公園", "category": "spot", "lat": 35.7000, "lng": 139.5731, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=inokashirapark", "cost": "0", "durationMinutes": 90, "popularity": 58 },
+
+  { "title": "Koffee Mameya（清澄白河）", "category": "cafe", "lat": 35.6820, "lng": 139.7996, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=koffeemameya", "cost": "500-900" },
+  { "title": "Streamer Coffee Company（澀谷）", "category": "cafe", "lat": 35.6626, "lng": 139.6987, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=streamercoffee", "cost": "500-800" },
+
+  { "title": "Flippers 舒芙蕾鬆餅（下北澤）", "category": "dessert", "lat": 35.6613, "lng": 139.6670, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=flippers%20pancake", "cost": "1200-1800" },
+  { "title": "銀座 資生堂 Parlour", "category": "dessert", "lat": 35.6700, "lng": 139.7649, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=shiseido%20parlour", "cost": "1200-2000" }
+]

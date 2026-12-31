@@ -1,0 +1,18 @@
+[
+  { "title": "大阪城天守閣", "category": "spot", "lat": 34.6873, "lng": 135.5259, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=osakacastle", "cost": "600", "durationMinutes": 100, "popularity": 100 },
+  { "title": "道頓堀・固力果看板", "category": "spot", "lat": 34.6687, "lng": 135.5013, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=dotonbori", "cost": "0", "durationMinutes": 80, "popularity": 96 },
+  { "title": "梅田藍天大廈 空中庭園", "category": "spot", "lat": 34.7053, "lng": 135.4903, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=umeda%20sky%20building", "cost": "1500", "durationMinutes": 90, "popularity": 88 },
+  { "title": "新世界・通天閣", "category": "spot", "lat": 34.6524, "lng": 135.5063, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=tsutenkaku", "cost": "900-1200", "durationMinutes": 80, "popularity": 82 },
+  { "title": "海遊館", "category": "spot", "lat": 34.6545, "lng": 135.4289, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=kaiyukan", "cost": "2700", "durationMinutes": 120, "popularity": 80 },
+  { "title": "黑門市場", "category": "spot", "lat": 34.6650, "lng": 135.5063, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=kuromon%20market", "cost": "800-1500", "durationMinutes": 75, "popularity": 76 },
+  { "title": "四天王寺", "category": "spot", "lat": 34.6543, "lng": 135.5165, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=shitennoji", "cost": "300", "durationMinutes": 80, "popularity": 66 },
+  { "title": "中之島・中央公會堂", "category": "spot", "lat": 34.6935, "lng": 135.5061, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=nakanoshima%20osaka", "cost": "0", "durationMinutes": 70, "popularity": 60 },
+  { "title": "難波 Namba Yasaka 神社", "category": "spot", "lat": 34.6620, "lng": 135.4960, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=namba%20yasaka%20jinja", "cost": "0", "durationMinutes": 45, "popularity": 58 },
+  { "title": "萬博紀念公園・太陽之塔", "category": "spot", "lat": 34.8069, "lng": 135.5321, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=expo%2770%20park", "cost": "260-720", "durationMinutes": 100, "popularity": 52 },
+
+  { "title": "LiLo Coffee Roasters（心齋橋）", "category": "cafe", "lat": 34.6720, "lng": 135.4988, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=lilo%20coffee", "cost": "450-800" },
+  { "title": "Mel Coffee Roasters（西區）", "category": "cafe", "lat": 34.6803, "lng": 135.4917, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=mel%20coffee%20roasters", "cost": "450-800" },
+
+  { "title": "PABLO 起司塔（心齋橋）", "category": "dessert", "lat": 34.6725, "lng": 135.5010, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=pablo%20cheese%20tart", "cost": "800-1400" },
+  { "title": "北極 冰棒（道頓堀）", "category": "dessert", "lat": 34.6683, "lng": 135.5020, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=hokkyoku%20icecandy", "cost": "200-400" }
+]

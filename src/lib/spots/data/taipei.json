@@ -1,0 +1,18 @@
+[
+  { "title": "台北 101 觀景台", "category": "spot", "lat": 25.0339, "lng": 121.5645, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=taipei101", "cost": "600", "durationMinutes": 90, "popularity": 100 },
+  { "title": "國立故宮博物院", "category": "spot", "lat": 25.1024, "lng": 121.5485, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=national%20palace%20museum", "cost": "350", "durationMinutes": 120, "popularity": 92 },
+  { "title": "中正紀念堂", "category": "spot", "lat": 25.0347, "lng": 121.5219, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=chiang%20kai%20shek%20memorial", "cost": "0", "durationMinutes": 75, "popularity": 84 },
+  { "title": "龍山寺", "category": "spot", "lat": 25.0372, "lng": 121.4999, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=longshan%20temple", "cost": "0", "durationMinutes": 60, "popularity": 80 },
+  { "title": "象山親山步道", "category": "spot", "lat": 25.0275, "lng": 121.5707, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=elephant%20mountain%20taipei", "cost": "0", "durationMinutes": 90, "popularity": 78 },
+  { "title": "大稻埕・迪化街", "category": "spot", "lat": 25.0559, "lng": 121.5100, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=dadaocheng", "cost": "0", "durationMinutes": 90, "popularity": 72 },
+  { "title": "北投溫泉・地熱谷", "category": "spot", "lat": 25.1366, "lng": 121.5133, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=beitou%20thermal%20valley", "cost": "0-150", "durationMinutes": 100, "popularity": 68 },
+  { "title": "陽明山國家公園", "category": "spot", "lat": 25.1557, "lng": 121.5620, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=yangmingshan", "cost": "0", "durationMinutes": 150, "popularity": 62 },
+  { "title": "西門町", "category": "spot", "lat": 25.0421, "lng": 121.5076, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=ximending", "cost": "0", "durationMinutes": 80, "popularity": 60 },
+  { "title": "四四南村", "category": "spot", "lat": 25.0308, "lng": 121.5616, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=44%20south%20village", "cost": "0", "durationMinutes": 50, "popularity": 52 },
+
+  { "title": "興波咖啡 Simple Kaffa", "category": "cafe", "lat": 25.0448, "lng": 121.5360, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=simple%20kaffa", "cost": "150-300" },
+  { "title": "Fujin Tree 富錦樹咖啡", "category": "cafe", "lat": 25.0587, "lng": 121.5600, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=fujin%20tree%20cafe", "cost": "180-350" },
+
+  { "title": "永康街 冰館・芒果冰", "category": "dessert", "lat": 25.0328, "lng": 121.5299, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=yongkang%20mango%20ice", "cost": "150-280" },
+  { "title": "波記 芋圓（九份風味）", "category": "dessert", "lat": 25.0480, "lng": 121.5170, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=taro%20balls%20taipei", "cost": "80-150" }
+]

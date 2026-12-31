@@ -1,0 +1,18 @@
+[
+  { "title": "景福宮", "category": "spot", "lat": 37.5796, "lng": 126.9770, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=gyeongbokgung", "cost": "3000", "durationMinutes": 110, "popularity": 100 },
+  { "title": "北村韓屋村", "category": "spot", "lat": 37.5826, "lng": 126.9830, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=bukchon%20hanok%20village", "cost": "0", "durationMinutes": 90, "popularity": 94 },
+  { "title": "N 首爾塔（南山）", "category": "spot", "lat": 37.5512, "lng": 126.9882, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=namsan%20seoul%20tower", "cost": "0-21000", "durationMinutes": 110, "popularity": 90 },
+  { "title": "明洞", "category": "spot", "lat": 37.5636, "lng": 126.9850, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=myeongdong", "cost": "0", "durationMinutes": 90, "popularity": 84 },
+  { "title": "弘大商圈", "category": "spot", "lat": 37.5563, "lng": 126.9236, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=hongdae", "cost": "0", "durationMinutes": 90, "popularity": 80 },
+  { "title": "廣藏市場", "category": "spot", "lat": 37.5701, "lng": 126.9999, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=gwangjang%20market", "cost": "8000-15000", "durationMinutes": 75, "popularity": 76 },
+  { "title": "仁寺洞", "category": "spot", "lat": 37.5740, "lng": 126.9850, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=insadong", "cost": "0", "durationMinutes": 80, "popularity": 70 },
+  { "title": "漢江公園（汝矣島）", "category": "spot", "lat": 37.5285, "lng": 126.9327, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=hangang%20park", "cost": "0", "durationMinutes": 90, "popularity": 64 },
+  { "title": "東大門設計廣場 DDP", "category": "spot", "lat": 37.5669, "lng": 127.0093, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=ddp%20seoul", "cost": "0", "durationMinutes": 70, "popularity": 58 },
+  { "title": "梨泰院・經理團路", "category": "spot", "lat": 37.5340, "lng": 126.9905, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=itaewon", "cost": "0", "durationMinutes": 80, "popularity": 52 },
+
+  { "title": "Fritz Coffee Company（原西路）", "category": "cafe", "lat": 37.5545, "lng": 126.9707, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=fritz%20coffee%20seoul", "cost": "5000-8000" },
+  { "title": "Anthracite Coffee（合井）", "category": "cafe", "lat": 37.5486, "lng": 126.9138, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=anthracite%20coffee", "cost": "5000-8000" },
+
+  { "title": "Sulbing 雪冰（明洞）", "category": "dessert", "lat": 37.5635, "lng": 126.9847, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=sulbing", "cost": "9000-14000" },
+  { "title": "London Bagel Museum（安國）", "category": "dessert", "lat": 37.5787, "lng": 126.9847, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=london%20bagel%20museum", "cost": "6000-12000" }
+]

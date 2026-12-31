@@ -1,0 +1,62 @@
+# See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
+
+# dependencies
+/node_modules
+/.pnp
+.pnp.*
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/versions
+
+# testing
+/coverage
+
+# next.js
+/.next/
+/out/
+
+# production
+/build
+
+# misc
+.DS_Store
+*.pem
+
+# debug
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+.pnpm-debug.log*
+
+# env files — 一律不進版控（可能含真實金鑰）
+.env*
+# 唯一例外：只有 placeholder 的範本可以提交
+!.env.local.example
+!.env.example
+
+# 本機機密（Supabase 金鑰等）— 任何情況都不得提交、上傳或貼到公開處
+SECRETS.local.md
+/secrets/
+*.secret
+*.key
+
+# vercel
+.vercel
+
+# typescript
+*.tsbuildinfo
+next-env.d.ts
+
+# 本機 e2e 測試截圖，不進版控
+/screenshots/
+
+# 設計稿工作檔
+/design-canvas/
+
+# 本機專用 SQL（內含密鑰），絕不提交
+supabase/local/
+
+# 內部維運紀錄（只留本機，不公開）
+PROJECT_STATUS.md

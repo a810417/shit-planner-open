@@ -1,0 +1,18 @@
+[
+  { "title": "伏見稻荷大社・千本鳥居", "category": "spot", "lat": 34.9671, "lng": 135.7727, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=fushimiinari", "cost": "0", "durationMinutes": 120, "popularity": 100 },
+  { "title": "清水寺", "category": "spot", "lat": 34.9949, "lng": 135.7850, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=kiyomizudera", "cost": "500", "durationMinutes": 100, "popularity": 98 },
+  { "title": "嵐山・竹林小徑", "category": "spot", "lat": 35.0170, "lng": 135.6710, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=arashiyama%20bamboo", "cost": "0", "durationMinutes": 100, "popularity": 94 },
+  { "title": "金閣寺（鹿苑寺）", "category": "spot", "lat": 35.0394, "lng": 135.7292, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=kinkakuji", "cost": "500", "durationMinutes": 75, "popularity": 92 },
+  { "title": "祇園・花見小路", "category": "spot", "lat": 35.0036, "lng": 135.7752, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=gion%20kyoto", "cost": "0", "durationMinutes": 80, "popularity": 86 },
+  { "title": "二年坂・三年坂", "category": "spot", "lat": 34.9973, "lng": 135.7807, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=ninenzaka", "cost": "0", "durationMinutes": 70, "popularity": 80 },
+  { "title": "京都・錦市場", "category": "spot", "lat": 35.0050, "lng": 135.7649, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=nishiki%20market", "cost": "800-1500", "durationMinutes": 75, "popularity": 76 },
+  { "title": "南禪寺・水路閣", "category": "spot", "lat": 35.0113, "lng": 135.7943, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=nanzenji", "cost": "0-600", "durationMinutes": 80, "popularity": 68 },
+  { "title": "銀閣寺・哲學之道", "category": "spot", "lat": 35.0270, "lng": 135.7982, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=ginkakuji", "cost": "500", "durationMinutes": 90, "popularity": 64 },
+  { "title": "鴨川三角洲", "category": "spot", "lat": 35.0392, "lng": 135.7715, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=kamogawa%20delta", "cost": "0", "durationMinutes": 45, "popularity": 56 },
+
+  { "title": "% Arabica 嵐山", "category": "cafe", "lat": 35.0132, "lng": 135.6770, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=arabica%20arashiyama", "cost": "500-900" },
+  { "title": "Weekenders Coffee 富小路", "category": "cafe", "lat": 35.0068, "lng": 135.7666, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=weekenders%20coffee%20kyoto", "cost": "450-800" },
+
+  { "title": "% 鍵善良房・葛切（祇園）", "category": "dessert", "lat": 35.0038, "lng": 135.7776, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=kagizen", "cost": "1200-1800" },
+  { "title": "中村藤吉 京都站店", "category": "dessert", "lat": 34.9856, "lng": 135.7588, "socialLink": "https://www.instagram.com/explore/search/keyword/?q=nakamura%20tokichi", "cost": "900-1600" }
+]
